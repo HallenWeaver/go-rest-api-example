@@ -14,12 +14,18 @@ type visitor struct {
 	seen    time.Time
 }
 
+const (
+	visitorTTL      = 3 * time.Minute
+	cleanupInterval = time.Minute
+)
+
 // IPLimiter allows a fixed rate of requests per client IP.
 type IPLimiter struct {
-	mu       sync.Mutex
-	visitors map[string]*visitor
-	limit    rate.Limit
-	burst    int
+	mu          sync.Mutex
+	visitors    map[string]*visitor
+	limit       rate.Limit
+	burst       int
+	lastCleanup time.Time
 }
 
 // NewIPLimiter builds a limiter. limit is the sustained rate and burst is how
@@ -64,10 +70,11 @@ func (l *IPLimiter) allow(ip string) bool {
 }
 
 func (l *IPLimiter) pruneLocked(now time.Time) {
-	if len(l.visitors) < 1024 {
+	if now.Sub(l.lastCleanup) < cleanupInterval {
 		return
 	}
-	cutoff := now.Add(-3 * time.Minute)
+	l.lastCleanup = now
+	cutoff := now.Add(-visitorTTL)
 	for ip, v := range l.visitors {
 		if v.seen.Before(cutoff) {
 			delete(l.visitors, ip)

@@ -1,6 +1,7 @@
 package middleware
 
 import (
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -25,6 +26,36 @@ func TestIPLimiterBlocksTheRequestAfterTheBurst(t *testing.T) {
 	}
 	if second.Code != http.StatusTooManyRequests {
 		t.Fatalf("second status = %d, want 429", second.Code)
+	}
+}
+
+func TestCleanupWaitsForTheInterval(t *testing.T) {
+	limiter := NewIPLimiter(rate.Inf, 1)
+	now := time.Now()
+	limiter.lastCleanup = now
+	for i := 0; i < 8; i++ {
+		limiter.visitors[fmt.Sprint(i)] = &visitor{
+			limiter: rate.NewLimiter(rate.Inf, 1),
+			seen:    now.Add(-time.Hour),
+		}
+	}
+
+	if !limiter.allow("fresh") {
+		t.Fatal("expected the request to be allowed")
+	}
+	if len(limiter.visitors) != 9 {
+		t.Fatalf("visitors = %d, want 9 while the cleanup interval has not elapsed", len(limiter.visitors))
+	}
+
+	limiter.lastCleanup = now.Add(-cleanupInterval)
+	if !limiter.allow("fresh") {
+		t.Fatal("expected the request to be allowed")
+	}
+	if _, ok := limiter.visitors["0"]; ok {
+		t.Fatal("stale visitor remained after the cleanup interval")
+	}
+	if _, ok := limiter.visitors["fresh"]; !ok {
+		t.Fatal("current visitor was removed")
 	}
 }
 

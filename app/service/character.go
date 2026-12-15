@@ -27,7 +27,9 @@ func NewCharacterService(characterRepository repository.ICharacterRepository) *C
 }
 
 func (cs *CharacterService) GetCharacters(ctx context.Context, ownerID string, after bson.ObjectID, limit int64) (model.CharacterPage, error) {
-	characters, err := cs.CharacterRepository.FindAllByUser(ctx, ownerID, after, limit)
+	// One extra record tells us whether another page exists without advertising
+	// a cursor when this page is exactly full.
+	characters, err := cs.CharacterRepository.FindAllByUser(ctx, ownerID, after, limit+1)
 	if err != nil {
 		return model.CharacterPage{}, err
 	}
@@ -35,8 +37,9 @@ func (cs *CharacterService) GetCharacters(ctx context.Context, ownerID string, a
 		characters = []*model.Character{}
 	}
 	page := model.CharacterPage{Characters: characters}
-	if limit > 0 && int64(len(characters)) == limit {
-		page.Next = characters[len(characters)-1].ID.Hex()
+	if limit > 0 && int64(len(characters)) > limit {
+		page.Characters = characters[:limit]
+		page.Next = page.Characters[len(page.Characters)-1].ID.Hex()
 	}
 	return page, nil
 }

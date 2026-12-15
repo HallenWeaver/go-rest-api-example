@@ -73,20 +73,30 @@ func (f *fixedCharacterRepository) DeleteCharacter(ctx context.Context, ownerID 
 	return nil
 }
 
-func TestCharacterPageSetsNextOnlyWhenFull(t *testing.T) {
-	id := bson.NewObjectID()
+func TestCharacterPageOmitsNextWhenTheFinalPageIsExact(t *testing.T) {
+	only := bson.NewObjectID()
 	svc := NewCharacterService(&fixedCharacterRepository{
-		characters: []*model.Character{{ID: id, Name: "Ada"}},
+		characters: []*model.Character{{ID: only, Name: "Ada"}},
 	})
 
-	full, err := svc.GetCharacters(context.Background(), "owner", bson.ObjectID{}, 1)
+	page, err := svc.GetCharacters(context.Background(), "owner", bson.ObjectID{}, 1)
 	assert.NoError(t, err)
-	assert.Equal(t, id.Hex(), full.Next)
+	assert.Len(t, page.Characters, 1)
+	assert.Empty(t, page.Next)
+}
 
-	partial, err := svc.GetCharacters(context.Background(), "owner", bson.ObjectID{}, 2)
+func TestCharacterPageSetsNextOnlyWhenAnotherPageExists(t *testing.T) {
+	first := bson.NewObjectID()
+	second := bson.NewObjectID()
+	svc := NewCharacterService(&fixedCharacterRepository{
+		characters: []*model.Character{{ID: first, Name: "Ada"}, {ID: second, Name: "Bea"}},
+	})
+
+	page, err := svc.GetCharacters(context.Background(), "owner", bson.ObjectID{}, 1)
 	assert.NoError(t, err)
-	assert.Empty(t, partial.Next)
-	assert.Len(t, partial.Characters, 1)
+	assert.Len(t, page.Characters, 1)
+	assert.Equal(t, first, page.Characters[0].ID)
+	assert.Equal(t, first.Hex(), page.Next)
 }
 
 func TestCharacterServiceRejectsMissingAge(t *testing.T) {
