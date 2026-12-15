@@ -38,13 +38,18 @@ func (h *CharacterHandler) GetCharacters(c *gin.Context) {
 		writeServiceError(c, err)
 		return
 	}
-
-	characters, err := h.CharacterService.GetCharacters(c.Request.Context(), ownerID, limit)
+	after, err := parseAfter(c)
 	if err != nil {
 		writeServiceError(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, characters)
+
+	page, err := h.CharacterService.GetCharacters(c.Request.Context(), ownerID, after, limit)
+	if err != nil {
+		writeServiceError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, page)
 }
 
 func (h *CharacterHandler) GetCharacter(c *gin.Context) {
@@ -76,8 +81,7 @@ func (h *CharacterHandler) CreateCharacter(c *gin.Context) {
 	}
 
 	var newCharacter model.Character
-	if err := c.ShouldBindJSON(&newCharacter); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+	if !bindJSON(c, &newCharacter, "") {
 		return
 	}
 	newCharacter.OwnerID = ownerID
@@ -98,8 +102,7 @@ func (h *CharacterHandler) UpdateCharacter(c *gin.Context) {
 	}
 
 	var editCharacter model.Character
-	if err := c.ShouldBindJSON(&editCharacter); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+	if !bindJSON(c, &editCharacter, "") {
 		return
 	}
 
@@ -148,4 +151,16 @@ func parseLimit(c *gin.Context) (int64, error) {
 		return 0, fmt.Errorf("%w: limit must be an integer from 1 to %d", apperr.ErrInvalidInput, maxCharacterLimit)
 	}
 	return n, nil
+}
+
+func parseAfter(c *gin.Context) (bson.ObjectID, error) {
+	raw := c.Query("after")
+	if raw == "" {
+		return bson.ObjectID{}, nil
+	}
+	id, err := bson.ObjectIDFromHex(raw)
+	if err != nil {
+		return bson.ObjectID{}, fmt.Errorf("%w: after must be a character id", apperr.ErrInvalidInput)
+	}
+	return id, nil
 }

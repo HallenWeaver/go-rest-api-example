@@ -18,12 +18,17 @@ import (
 	"go.mongodb.org/mongo-driver/v2/bson"
 )
 
-type MockCharacterService struct{}
+type MockCharacterService struct {
+	page model.CharacterPage
+}
 
 type MockCharacterServiceWithErrors struct{}
 
-func (mcs *MockCharacterService) GetCharacters(ctx context.Context, ownerID string, limit int64) ([]*model.Character, error) {
-	return []*model.Character{}, nil
+func (mcs *MockCharacterService) GetCharacters(ctx context.Context, ownerID string, after bson.ObjectID, limit int64) (model.CharacterPage, error) {
+	if mcs.page.Characters == nil {
+		mcs.page.Characters = []*model.Character{}
+	}
+	return mcs.page, nil
 }
 func (mcs *MockCharacterService) GetCharacter(ctx context.Context, ownerID string, characterID bson.ObjectID) (*model.Character, error) {
 	return &model.Character{}, nil
@@ -38,8 +43,8 @@ func (mcs *MockCharacterService) DeleteCharacter(ctx context.Context, ownerID st
 	return nil
 }
 
-func (mcswe *MockCharacterServiceWithErrors) GetCharacters(ctx context.Context, ownerID string, limit int64) ([]*model.Character, error) {
-	return []*model.Character{}, helper.ErrorMessageTesting
+func (mcswe *MockCharacterServiceWithErrors) GetCharacters(ctx context.Context, ownerID string, after bson.ObjectID, limit int64) (model.CharacterPage, error) {
+	return model.CharacterPage{}, helper.ErrorMessageTesting
 }
 func (mcswe *MockCharacterServiceWithErrors) GetCharacter(ctx context.Context, ownerID string, characterID bson.ObjectID) (*model.Character, error) {
 	return nil, helper.ErrorMessageTesting
@@ -218,6 +223,77 @@ func TestCharacterHandlerUpdateCharacter(t *testing.T) {
 }
 
 func intPtr(n int) *int { return &n }
+
+type ownerSpy struct {
+	MockCharacterService
+	ownerID string
+	after   bson.ObjectID
+}
+
+func (s *ownerSpy) GetCharacters(ctx context.Context, ownerID string, after bson.ObjectID, limit int64) (model.CharacterPage, error) {
+	s.ownerID = ownerID
+	s.after = after
+	return model.CharacterPage{Characters: []*model.Character{}}, nil
+}
+
+func (s *ownerSpy) GetCharacter(ctx context.Context, ownerID string, characterID bson.ObjectID) (*model.Character, error) {
+	s.ownerID = ownerID
+	return &model.Character{Name: "Ada"}, nil
+}
+
+func TestGetCharactersReturnsAPage(t *testing.T) {
+	next := bson.NewObjectID()
+	h := NewCharacterHandler(&MockCharacterService{page: model.CharacterPage{
+		Characters: []*model.Character{{Name: "Ada"}},
+		Next:       next.Hex(),
+	}})
+	router := gin.New()
+	router.GET("/character", auth.RequireUser(testTokens, &MockUserService{}), h.GetCharacters)
+	recorder := perform(t, router, http.MethodGet, "/character", nil, true)
+	assert.Equal(t, http.StatusOK, recorder.Code)
+
+	var body model.CharacterPage
+	assert.NoError(t, json.Unmarshal(recorder.Body.Bytes(), &body))
+	assert.Equal(t, next.Hex(), body.Next)
+	assert.Len(t, body.Characters, 1)
+	assert.Equal(t, "Ada", body.Characters[0].Name)
+}
+
+func TestGetCharactersUsesTheCallerAndCursor(t *testing.T) {
+	userID := bson.NewObjectID().Hex()
+	token, err := testTokens.Generate(userID)
+	assert.NoError(t, err)
+	after := bson.NewObjectID()
+	spy := &ownerSpy{}
+	router := gin.New()
+	router.GET("/character", auth.RequireUser(testTokens, &MockUserService{}), NewCharacterHandler(spy).GetCharacters)
+	router.GET("/character/:id", auth.RequireUser(testTokens, &MockUserService{}), NewCharacterHandler(spy).GetCharacter)
+
+	req := httptest.NewRequest(http.MethodGet, "/character?after="+after.Hex(), nil)
+	req.Header.Set("Authorization", "Bearer "+token)
+	recorder := httptest.NewRecorder()
+	router.ServeHTTP(recorder, req)
+	assert.Equal(t, http.StatusOK, recorder.Code)
+	assert.Equal(t, userID, spy.ownerID)
+	assert.Equal(t, after, spy.after)
+
+	target := "/character/" + bson.NewObjectID().Hex()
+	req = httptest.NewRequest(http.MethodGet, target, nil)
+	req.Header.Set("Authorization", "Bearer "+token)
+	recorder = httptest.NewRecorder()
+	router.ServeHTTP(recorder, req)
+	assert.Equal(t, http.StatusOK, recorder.Code)
+	assert.Equal(t, userID, spy.ownerID)
+}
+
+func TestGetCharactersRejectsBadPaging(t *testing.T) {
+	h := NewCharacterHandler(&MockCharacterService{})
+	router := gin.New()
+	router.GET("/character", auth.RequireUser(testTokens, &MockUserService{}), h.GetCharacters)
+	for _, target := range []string{"/character?limit=0", "/character?limit=101", "/character?after=nope"} {
+		assert.Equal(t, http.StatusBadRequest, perform(t, router, http.MethodGet, target, nil, true).Code, target)
+	}
+}
 
 func TestCreateCharacterAcceptsZeroAge(t *testing.T) {
 	h := NewCharacterHandler(&MockCharacterService{})

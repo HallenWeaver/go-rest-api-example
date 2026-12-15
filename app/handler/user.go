@@ -18,8 +18,7 @@ func NewUserHandler(userService service.IUserService) *UserHandler {
 
 func (h *UserHandler) CreateStandardUser(c *gin.Context) {
 	var newUser model.User
-	if err := c.ShouldBindJSON(&newUser); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+	if !bindJSON(c, &newUser, "") {
 		return
 	}
 
