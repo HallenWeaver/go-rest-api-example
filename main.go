@@ -63,7 +63,7 @@ func run() error {
 	if err := router.SetTrustedProxies(nil); err != nil {
 		return fmt.Errorf("trusted proxies: %w", err)
 	}
-	if err := routes.InitializeRoutes(router, client, tokens); err != nil {
+	if err := routes.InitializeRoutes(router, client, tokens, cfg.Admin); err != nil {
 		return err
 	}
 

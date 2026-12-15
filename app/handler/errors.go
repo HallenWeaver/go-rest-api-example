@@ -19,6 +19,8 @@ func writeServiceError(c *gin.Context, err error) {
 		c.JSON(http.StatusUnauthorized, gin.H{"error": "invalid credentials"})
 	case errors.Is(err, apperr.ErrInvalidInput):
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+	case errors.Is(err, apperr.ErrForbidden):
+		c.JSON(http.StatusForbidden, gin.H{"error": "cannot change your own account"})
 	default:
 		slog.Error("request failed", "error", err, "path", c.Request.URL.Path)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "internal server error"})

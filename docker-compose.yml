@@ -9,6 +9,9 @@ services:
       PORT: 8080
       # Local development only. Replace this before any shared or deployed environment.
       JWT_SECRET: local-dev-jwt-secret-change-me
+      ADMIN_USERNAME: local-admin
+      ADMIN_PASSWORD: local-admin-password
+      ADMIN_EMAIL: local-admin@localhost
     depends_on:
       mongodb:
         condition: service_healthy
