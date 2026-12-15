@@ -1,6 +1,9 @@
 package routes
 
 import (
+	"context"
+	"time"
+
 	"github.com/HallenWeaver/go-rest-api-example/app/auth"
 	"github.com/HallenWeaver/go-rest-api-example/app/handler"
 	"github.com/HallenWeaver/go-rest-api-example/app/repository"
@@ -17,6 +20,11 @@ func InitializeRoutes(router *gin.Engine, mongoClient *mongo.Client, tokens *aut
 	userService := service.NewUserService(userRepository)
 
 	characterRepository := repository.NewCharacterRepository(mongoClient)
+	backfillCtx, cancelBackfill := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancelBackfill()
+	if err := characterRepository.BackfillMissingAges(backfillCtx); err != nil {
+		return err
+	}
 	characterService := service.NewCharacterService(characterRepository)
 	characterHandler := handler.NewCharacterHandler(characterService)
 	initializeCharacterRoutes(router, characterHandler, tokens, userService)
