@@ -237,18 +237,23 @@ func TestLoginUserReturnsRepositoryFailure(t *testing.T) {
 }
 
 func TestConfirmActive(t *testing.T) {
-	repo := &recordingUserRepository{byID: &model.User{IsActive: true}}
+	repo := &recordingUserRepository{byID: &model.User{IsActive: true, Role: model.Standard}}
 	svc := NewUserService(repo)
-	assert.NoError(t, svc.ConfirmActive(context.Background(), "user-1"))
+	role, err := svc.ConfirmActive(context.Background(), "user-1")
+	assert.NoError(t, err)
+	assert.Equal(t, model.Standard, role)
 
 	repo.byID.IsActive = false
-	assert.ErrorIs(t, svc.ConfirmActive(context.Background(), "user-1"), apperr.ErrInvalidCredentials)
+	_, err = svc.ConfirmActive(context.Background(), "user-1")
+	assert.ErrorIs(t, err, apperr.ErrInvalidCredentials)
 
 	repo.byID = nil
-	assert.ErrorIs(t, svc.ConfirmActive(context.Background(), "missing"), apperr.ErrInvalidCredentials)
+	_, err = svc.ConfirmActive(context.Background(), "missing")
+	assert.ErrorIs(t, err, apperr.ErrInvalidCredentials)
 
 	repo.findErr = helper.ErrorMessageTesting
-	assert.ErrorIs(t, svc.ConfirmActive(context.Background(), "user-1"), helper.ErrorMessageTesting)
+	_, err = svc.ConfirmActive(context.Background(), "user-1")
+	assert.ErrorIs(t, err, helper.ErrorMessageTesting)
 }
 
 func TestEnsureAdminCreatesMissingUser(t *testing.T) {

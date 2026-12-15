@@ -26,7 +26,7 @@ const (
 type IUserService interface {
 	CreateUser(ctx context.Context, newUser model.User, role model.UserRole) (*model.User, error)
 	LoginUser(ctx context.Context, loginUser model.TokenRequest) (*model.User, error)
-	ConfirmActive(ctx context.Context, userID string) error
+	ConfirmActive(ctx context.Context, userID string) (model.UserRole, error)
 	EnsureAdmin(ctx context.Context, username, password, email string) error
 	ListAccounts(ctx context.Context) ([]model.Account, error)
 	SetActive(ctx context.Context, actorID, targetID string, active bool) (model.Account, error)
@@ -87,18 +87,18 @@ func (us *UserService) LoginUser(ctx context.Context, loginUser model.TokenReque
 
 // ConfirmActive reports whether userID still belongs to an active account.
 // A missing or inactive account is invalid credentials. Other errors are returned as-is.
-func (us *UserService) ConfirmActive(ctx context.Context, userID string) error {
+func (us *UserService) ConfirmActive(ctx context.Context, userID string) (model.UserRole, error) {
 	user, err := us.UserRepository.FindByID(ctx, userID)
 	if errors.Is(err, apperr.ErrNotFound) {
-		return apperr.ErrInvalidCredentials
+		return "", apperr.ErrInvalidCredentials
 	}
 	if err != nil {
-		return err
+		return "", err
 	}
 	if !user.IsActive {
-		return apperr.ErrInvalidCredentials
+		return "", apperr.ErrInvalidCredentials
 	}
-	return nil
+	return user.Role, nil
 }
 
 func (us *UserService) EnsureAdmin(ctx context.Context, username, password, email string) error {

@@ -39,8 +39,8 @@ func (mus *MockUserService) LoginUser(ctx context.Context, loginUser model.Token
 	return &model.User{Username: loginUser.Username}, nil
 }
 
-func (mus *MockUserService) ConfirmActive(ctx context.Context, userID string) error {
-	return nil
+func (mus *MockUserService) ConfirmActive(ctx context.Context, userID string) (model.UserRole, error) {
+	return model.Standard, nil
 }
 
 func (mus *MockUserService) EnsureAdmin(ctx context.Context, username, password, email string) error {
@@ -63,8 +63,8 @@ func (muswe *MockUserServiceWithErrors) LoginUser(ctx context.Context, loginUser
 	return nil, helper.ErrorMessageTesting
 }
 
-func (muswe *MockUserServiceWithErrors) ConfirmActive(ctx context.Context, userID string) error {
-	return helper.ErrorMessageTesting
+func (muswe *MockUserServiceWithErrors) ConfirmActive(ctx context.Context, userID string) (model.UserRole, error) {
+	return "", helper.ErrorMessageTesting
 }
 
 func (muswe *MockUserServiceWithErrors) EnsureAdmin(ctx context.Context, username, password, email string) error {
