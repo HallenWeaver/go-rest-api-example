@@ -6,5 +6,6 @@ type Character struct {
 	ID      bson.ObjectID `json:"id,omitempty" bson:"_id,omitempty"`
 	OwnerID string        `json:"ownerid,omitempty" bson:"ownerid,omitempty"`
 	Name    string        `json:"name" bson:"name,omitempty" binding:"required"`
-	Age     int           `json:"age" bson:"age,omitempty" binding:"gte=0"`
+	// Age is a pointer so an omitted value is rejected. Zero is a valid age.
+	Age *int `json:"age" bson:"age" binding:"required,gte=0"`
 }

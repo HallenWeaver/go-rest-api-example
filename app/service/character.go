@@ -2,7 +2,9 @@ package service
 
 import (
 	"context"
+	"fmt"
 
+	"github.com/HallenWeaver/go-rest-api-example/app/apperr"
 	"github.com/HallenWeaver/go-rest-api-example/app/model"
 	"github.com/HallenWeaver/go-rest-api-example/app/repository"
 	"go.mongodb.org/mongo-driver/v2/bson"
@@ -33,11 +35,27 @@ func (cs *CharacterService) GetCharacter(ctx context.Context, ownerID string, ch
 }
 
 func (cs *CharacterService) CreateCharacter(ctx context.Context, newCharacter model.Character) (*model.Character, error) {
+	if err := validateCharacter(newCharacter); err != nil {
+		return nil, err
+	}
 	return cs.CharacterRepository.CreateCharacter(ctx, newCharacter)
 }
 
 func (cs *CharacterService) UpdateCharacter(ctx context.Context, newCharacter model.Character) error {
+	if err := validateCharacter(newCharacter); err != nil {
+		return err
+	}
 	return cs.CharacterRepository.UpdateCharacter(ctx, newCharacter)
+}
+
+func validateCharacter(character model.Character) error {
+	if character.Age == nil {
+		return fmt.Errorf("%w: age is required", apperr.ErrInvalidInput)
+	}
+	if *character.Age < 0 {
+		return fmt.Errorf("%w: age must be zero or greater", apperr.ErrInvalidInput)
+	}
+	return nil
 }
 
 func (cs *CharacterService) DeleteCharacter(ctx context.Context, ownerID string, characterID bson.ObjectID) error {

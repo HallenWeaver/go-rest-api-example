@@ -2,15 +2,23 @@
 package auth
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 	"time"
 
+	"github.com/HallenWeaver/go-rest-api-example/app/apperr"
 	"github.com/HallenWeaver/go-rest-api-example/app/model"
 	"github.com/gin-gonic/gin"
 	"github.com/golang-jwt/jwt/v5"
 )
+
+// ActiveChecker confirms the user id in a token still maps to an active account.
+type ActiveChecker interface {
+	ConfirmActive(ctx context.Context, userID string) error
+}
 
 const (
 	minSecretLength = 16
@@ -76,12 +84,21 @@ func (s *Service) UserIDFromHeader(header string) (string, error) {
 	return s.Parse(strings.TrimSpace(header[len(prefix):]))
 }
 
-// RequireUser rejects requests that do not carry a valid bearer token and stores the user id.
-func RequireUser(tokens *Service) gin.HandlerFunc {
+// RequireUser rejects requests that do not carry a valid bearer token for an active user.
+func RequireUser(tokens *Service, users ActiveChecker) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		userID, err := tokens.UserIDFromHeader(c.GetHeader("Authorization"))
 		if err != nil {
 			c.AbortWithStatusJSON(401, gin.H{"error": "unauthorized"})
+			return
+		}
+		if err := users.ConfirmActive(c.Request.Context(), userID); err != nil {
+			if errors.Is(err, apperr.ErrInvalidCredentials) {
+				c.AbortWithStatusJSON(401, gin.H{"error": "unauthorized"})
+				return
+			}
+			slog.Error("active user check failed", "error", err, "path", c.Request.URL.Path)
+			c.AbortWithStatusJSON(500, gin.H{"error": "internal server error"})
 			return
 		}
 		c.Set(userIDKey, userID)

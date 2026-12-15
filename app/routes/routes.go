@@ -10,16 +10,17 @@ import (
 )
 
 func InitializeRoutes(router *gin.Engine, mongoClient *mongo.Client, tokens *auth.Service) error {
-	characterRepository := repository.NewCharacterRepository(mongoClient)
-	characterService := service.NewCharacterService(characterRepository)
-	characterHandler := handler.NewCharacterHandler(characterService)
-	initializeCharacterRoutes(router, characterHandler, tokens)
-
 	userRepository, err := repository.NewUserRepository(mongoClient)
 	if err != nil {
 		return err
 	}
 	userService := service.NewUserService(userRepository)
+
+	characterRepository := repository.NewCharacterRepository(mongoClient)
+	characterService := service.NewCharacterService(characterRepository)
+	characterHandler := handler.NewCharacterHandler(characterService)
+	initializeCharacterRoutes(router, characterHandler, tokens, userService)
+
 	userHandler := handler.NewUserHandler(userService)
 	initializeUserRoutes(router, userHandler)
 
@@ -31,8 +32,8 @@ func InitializeRoutes(router *gin.Engine, mongoClient *mongo.Client, tokens *aut
 	return nil
 }
 
-func initializeCharacterRoutes(router *gin.Engine, characterHandler *handler.CharacterHandler, tokens *auth.Service) {
-	character := router.Group("/character", auth.RequireUser(tokens))
+func initializeCharacterRoutes(router *gin.Engine, characterHandler *handler.CharacterHandler, tokens *auth.Service, users auth.ActiveChecker) {
+	character := router.Group("/character", auth.RequireUser(tokens, users))
 	character.GET("", characterHandler.GetCharacters)
 	character.GET("/:id", characterHandler.GetCharacter)
 	character.POST("", characterHandler.CreateCharacter)
