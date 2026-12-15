@@ -23,8 +23,7 @@ func NewAuthenticationHandler(userService service.IUserService, tokens *auth.Ser
 
 func (h *AuthenticationHandler) LoginUser(c *gin.Context) {
 	var loginUser model.TokenRequest
-	if err := c.ShouldBindJSON(&loginUser); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid login payload"})
+	if !bindJSON(c, &loginUser, "invalid login payload") {
 		return
 	}
 

@@ -2,11 +2,15 @@ package handler
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
+	"github.com/HallenWeaver/go-rest-api-example/app/apperr"
+	"github.com/HallenWeaver/go-rest-api-example/app/middleware"
 	"github.com/HallenWeaver/go-rest-api-example/app/model"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
@@ -54,4 +58,42 @@ func TestUserHandler(t *testing.T) {
 			assert.Equal(t, testCase.ExpectedStatusCode, httpRecorder.Code)
 		})
 	}
+}
+
+type conflictUserService struct {
+	MockUserService
+}
+
+func (s *conflictUserService) CreateUser(ctx context.Context, newUser model.User, role model.UserRole) (*model.User, error) {
+	return nil, apperr.ErrConflict
+}
+
+func TestCreateUserReportsDuplicateAsConflict(t *testing.T) {
+	router := gin.New()
+	router.POST("/user", NewUserHandler(&conflictUserService{}).CreateStandardUser)
+	status := serveUser(t, router, &model.User{Email: "ada@example.com", Username: "ada", Password: "password1"})
+	assert.Equal(t, http.StatusConflict, status)
+}
+
+func TestCreateUserRejectsAnOversizedBody(t *testing.T) {
+	router := gin.New()
+	router.Use(middleware.LimitBody(32))
+	router.POST("/user", NewUserHandler(&MockUserService{}).CreateStandardUser)
+	body := `{"email":"` + strings.Repeat("a", 80) + `"}`
+	req := httptest.NewRequest(http.MethodPost, "/user", strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	recorder := httptest.NewRecorder()
+	router.ServeHTTP(recorder, req)
+	assert.Equal(t, http.StatusRequestEntityTooLarge, recorder.Code)
+}
+
+func serveUser(t *testing.T, router *gin.Engine, body any) int {
+	t.Helper()
+	payload, err := json.Marshal(body)
+	assert.NoError(t, err)
+	req := httptest.NewRequest(http.MethodPost, "/user", bytes.NewReader(payload))
+	req.Header.Set("Content-Type", "application/json")
+	recorder := httptest.NewRecorder()
+	router.ServeHTTP(recorder, req)
+	return recorder.Code
 }

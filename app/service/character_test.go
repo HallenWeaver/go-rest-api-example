@@ -16,7 +16,7 @@ type MockCharacterRepository struct{}
 
 type MockCharacterRepositoryWithErrors struct{}
 
-func (mcr *MockCharacterRepository) FindAllByUser(ctx context.Context, ownerID string, count int64) ([]*model.Character, error) {
+func (mcr *MockCharacterRepository) FindAllByUser(ctx context.Context, ownerID string, after bson.ObjectID, count int64) ([]*model.Character, error) {
 	return []*model.Character{}, nil
 }
 func (mcr *MockCharacterRepository) FindByCharacterID(ctx context.Context, ownerID string, characterID bson.ObjectID) (*model.Character, error) {
@@ -32,7 +32,7 @@ func (mcr *MockCharacterRepository) DeleteCharacter(ctx context.Context, ownerID
 	return nil
 }
 
-func (mcrwe *MockCharacterRepositoryWithErrors) FindAllByUser(ctx context.Context, ownerID string, count int64) ([]*model.Character, error) {
+func (mcrwe *MockCharacterRepositoryWithErrors) FindAllByUser(ctx context.Context, ownerID string, after bson.ObjectID, count int64) ([]*model.Character, error) {
 	return nil, helper.ErrorMessageTesting
 }
 func (mcrwe *MockCharacterRepositoryWithErrors) FindByCharacterID(ctx context.Context, ownerID string, characterID bson.ObjectID) (*model.Character, error) {
@@ -51,6 +51,42 @@ func (mcrwe *MockCharacterRepositoryWithErrors) DeleteCharacter(ctx context.Cont
 type MockCharacterRepositoryWrapper struct {
 	characterRepo  repository.ICharacterRepository
 	isValidTesting bool
+}
+
+type fixedCharacterRepository struct {
+	characters []*model.Character
+}
+
+func (f *fixedCharacterRepository) FindAllByUser(ctx context.Context, ownerID string, after bson.ObjectID, count int64) ([]*model.Character, error) {
+	return f.characters, nil
+}
+func (f *fixedCharacterRepository) FindByCharacterID(ctx context.Context, ownerID string, characterID bson.ObjectID) (*model.Character, error) {
+	return nil, nil
+}
+func (f *fixedCharacterRepository) CreateCharacter(ctx context.Context, newCharacter model.Character) (*model.Character, error) {
+	return nil, nil
+}
+func (f *fixedCharacterRepository) UpdateCharacter(ctx context.Context, newCharacter model.Character) error {
+	return nil
+}
+func (f *fixedCharacterRepository) DeleteCharacter(ctx context.Context, ownerID string, characterID bson.ObjectID) error {
+	return nil
+}
+
+func TestCharacterPageSetsNextOnlyWhenFull(t *testing.T) {
+	id := bson.NewObjectID()
+	svc := NewCharacterService(&fixedCharacterRepository{
+		characters: []*model.Character{{ID: id, Name: "Ada"}},
+	})
+
+	full, err := svc.GetCharacters(context.Background(), "owner", bson.ObjectID{}, 1)
+	assert.NoError(t, err)
+	assert.Equal(t, id.Hex(), full.Next)
+
+	partial, err := svc.GetCharacters(context.Background(), "owner", bson.ObjectID{}, 2)
+	assert.NoError(t, err)
+	assert.Empty(t, partial.Next)
+	assert.Len(t, partial.Characters, 1)
 }
 
 func TestCharacterServiceRejectsMissingAge(t *testing.T) {
@@ -79,8 +115,13 @@ func TestCharacterService(t *testing.T) {
 		age := 20
 		character := model.Character{Name: "Ada", Age: &age}
 
-		returnedCharacterList, err := characterService.GetCharacters(context.Background(), "", 0)
-		helper.AssertValidityCondition(t, returnedCharacterList, err, characterRepo.isValidTesting)
+		page, err := characterService.GetCharacters(context.Background(), "", bson.ObjectID{}, 10)
+		if characterRepo.isValidTesting {
+			assert.NoError(t, err)
+			assert.NotNil(t, page.Characters)
+		} else {
+			assert.Error(t, err)
+		}
 
 		returnedCharacter, err := characterService.GetCharacter(context.Background(), "", bson.NewObjectID())
 		helper.AssertValidityCondition(t, returnedCharacter, err, characterRepo.isValidTesting)

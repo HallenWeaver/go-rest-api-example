@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/mail"
+	"sync"
 	"unicode/utf8"
 
 	"github.com/HallenWeaver/go-rest-api-example/app/apperr"
@@ -12,6 +13,27 @@ import (
 	"github.com/HallenWeaver/go-rest-api-example/app/repository"
 	"golang.org/x/crypto/bcrypt"
 )
+
+// compareHash is replaced in tests to observe password checks.
+var compareHash = bcrypt.CompareHashAndPassword
+
+var (
+	dummyHashOnce sync.Once
+	dummyHash     []byte
+)
+
+// dummyPasswordHash is compared when the username does not exist so that
+// login takes about as long as a real password check.
+func dummyPasswordHash() []byte {
+	dummyHashOnce.Do(func() {
+		hashed, err := bcrypt.GenerateFromPassword([]byte("dummy-password-for-timing"), passwordHashCost)
+		if err != nil {
+			panic(err)
+		}
+		dummyHash = hashed
+	})
+	return dummyHash
+}
 
 const (
 	minPasswordLength = 8
@@ -64,12 +86,13 @@ func (us *UserService) CreateUser(ctx context.Context, newUser model.User, role 
 func (us *UserService) LoginUser(ctx context.Context, loginUser model.TokenRequest) (*model.User, error) {
 	user, err := us.UserRepository.FindByUsername(ctx, loginUser.Username)
 	if errors.Is(err, apperr.ErrNotFound) {
+		_ = compareHash(dummyPasswordHash(), []byte(loginUser.Password))
 		return nil, apperr.ErrInvalidCredentials
 	}
 	if err != nil {
 		return nil, err
 	}
-	if err := bcrypt.CompareHashAndPassword([]byte(user.Password), []byte(loginUser.Password)); err != nil {
+	if err := compareHash([]byte(user.Password), []byte(loginUser.Password)); err != nil {
 		return nil, apperr.ErrInvalidCredentials
 	}
 	if !user.IsActive {
