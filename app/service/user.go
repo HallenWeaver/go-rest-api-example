@@ -144,11 +144,12 @@ func (us *UserService) SetActive(ctx context.Context, actorID, targetID string, 
 	if actorID == "" || targetID == "" {
 		return model.Account{}, fmt.Errorf("%w: id is required", apperr.ErrInvalidInput)
 	}
-	if actorID == targetID {
-		return model.Account{}, apperr.ErrForbidden
-	}
-	if _, err := bson.ObjectIDFromHex(targetID); err != nil {
+	targetOID, err := bson.ObjectIDFromHex(targetID)
+	if err != nil {
 		return model.Account{}, fmt.Errorf("%w: id", apperr.ErrInvalidInput)
+	}
+	if actorOID, err := bson.ObjectIDFromHex(actorID); err == nil && actorOID == targetOID {
+		return model.Account{}, apperr.ErrForbidden
 	}
 	user, err := us.UserRepository.SetActive(ctx, targetID, active)
 	if err != nil {

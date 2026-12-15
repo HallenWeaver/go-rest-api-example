@@ -24,8 +24,9 @@ type recordingUserRepository struct {
 	findErr     error
 	updateErr   error
 	creates     int
-	roleWrites  int
-	activeWrite string
+	roleWrites   int
+	roleWriteID  string
+	activeWrite  string
 	activeValue bool
 }
 
@@ -85,6 +86,7 @@ func (r *recordingUserRepository) SetActive(ctx context.Context, userID string, 
 
 func (r *recordingUserRepository) SetRole(ctx context.Context, userID string, role model.UserRole) error {
 	r.roleWrites++
+	r.roleWriteID = userID
 	if r.updateErr != nil {
 		return r.updateErr
 	}
@@ -278,6 +280,7 @@ func TestEnsureAdminPromotesWithoutChangingCredentials(t *testing.T) {
 	require.NoError(t, err)
 	assert.Zero(t, repo.creates)
 	assert.Equal(t, 1, repo.roleWrites)
+	assert.Equal(t, existing.ID.Hex(), repo.roleWriteID)
 	assert.Equal(t, model.Admin, existing.Role)
 	assert.Equal(t, "kept-hash", existing.Password)
 	assert.Equal(t, "ada@example.com", existing.Email)
@@ -344,6 +347,16 @@ func TestSetActiveRejectsSelfTarget(t *testing.T) {
 	svc := NewUserService(repo)
 
 	_, err := svc.SetActive(context.Background(), actorID, actorID, false)
+	assert.ErrorIs(t, err, apperr.ErrForbidden)
+	assert.Empty(t, repo.activeWrite)
+}
+
+func TestSetActiveRejectsSelfTargetWithDifferentHexCase(t *testing.T) {
+	targetID := bson.NewObjectID()
+	repo := &recordingUserRepository{byID: &model.User{IsActive: true}}
+	svc := NewUserService(repo)
+
+	_, err := svc.SetActive(context.Background(), targetID.Hex(), strings.ToUpper(targetID.Hex()), false)
 	assert.ErrorIs(t, err, apperr.ErrForbidden)
 	assert.Empty(t, repo.activeWrite)
 }
