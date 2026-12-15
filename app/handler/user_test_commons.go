@@ -39,12 +39,20 @@ func (mus *MockUserService) LoginUser(ctx context.Context, loginUser model.Token
 	return &model.User{Username: loginUser.Username}, nil
 }
 
+func (mus *MockUserService) ConfirmActive(ctx context.Context, userID string) error {
+	return nil
+}
+
 func (muswe *MockUserServiceWithErrors) CreateUser(ctx context.Context, newUser model.User, role model.UserRole) (*model.User, error) {
 	return nil, helper.ErrorMessageTesting
 }
 
 func (muswe *MockUserServiceWithErrors) LoginUser(ctx context.Context, loginUser model.TokenRequest) (*model.User, error) {
 	return nil, helper.ErrorMessageTesting
+}
+
+func (muswe *MockUserServiceWithErrors) ConfirmActive(ctx context.Context, userID string) error {
+	return helper.ErrorMessageTesting
 }
 
 type MockUserTestCaseWrapper struct {

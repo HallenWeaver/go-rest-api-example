@@ -4,6 +4,7 @@ import (
 	"context"
 	"testing"
 
+	"github.com/HallenWeaver/go-rest-api-example/app/apperr"
 	"github.com/HallenWeaver/go-rest-api-example/app/helper"
 	"github.com/HallenWeaver/go-rest-api-example/app/model"
 	"github.com/HallenWeaver/go-rest-api-example/app/repository"
@@ -52,6 +53,21 @@ type MockCharacterRepositoryWrapper struct {
 	isValidTesting bool
 }
 
+func TestCharacterServiceRejectsMissingAge(t *testing.T) {
+	svc := NewCharacterService(&MockCharacterRepository{})
+	character := model.Character{Name: "Ada"}
+
+	_, err := svc.CreateCharacter(context.Background(), character)
+	assert.ErrorIs(t, err, apperr.ErrInvalidInput)
+
+	err = svc.UpdateCharacter(context.Background(), character)
+	assert.ErrorIs(t, err, apperr.ErrInvalidInput)
+
+	negative := -1
+	_, err = svc.CreateCharacter(context.Background(), model.Character{Name: "Ada", Age: &negative})
+	assert.ErrorIs(t, err, apperr.ErrInvalidInput)
+}
+
 func TestCharacterService(t *testing.T) {
 	characterRepos := []MockCharacterRepositoryWrapper{
 		{characterRepo: &MockCharacterRepository{}, isValidTesting: true},
@@ -60,6 +76,8 @@ func TestCharacterService(t *testing.T) {
 
 	for _, characterRepo := range characterRepos {
 		characterService := NewCharacterService(characterRepo.characterRepo)
+		age := 20
+		character := model.Character{Name: "Ada", Age: &age}
 
 		returnedCharacterList, err := characterService.GetCharacters(context.Background(), "", 0)
 		helper.AssertValidityCondition(t, returnedCharacterList, err, characterRepo.isValidTesting)
@@ -67,10 +85,10 @@ func TestCharacterService(t *testing.T) {
 		returnedCharacter, err := characterService.GetCharacter(context.Background(), "", bson.NewObjectID())
 		helper.AssertValidityCondition(t, returnedCharacter, err, characterRepo.isValidTesting)
 
-		createdCharacter, err := characterService.CreateCharacter(context.Background(), model.Character{})
+		createdCharacter, err := characterService.CreateCharacter(context.Background(), character)
 		helper.AssertValidityCondition(t, createdCharacter, err, characterRepo.isValidTesting)
 
-		err = characterService.UpdateCharacter(context.Background(), model.Character{})
+		err = characterService.UpdateCharacter(context.Background(), character)
 		if characterRepo.isValidTesting {
 			assert.NoError(t, err)
 		} else {

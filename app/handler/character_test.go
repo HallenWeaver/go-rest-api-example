@@ -84,7 +84,7 @@ func TestCharacterHandlerGetCharacters(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			h := NewCharacterHandler(tc.service)
 			router := gin.New()
-			router.GET("/character", auth.RequireUser(testTokens), h.GetCharacters)
+			router.GET("/character", auth.RequireUser(testTokens, &MockUserService{}), h.GetCharacters)
 			assert.Equal(t, tc.expectedStatus, perform(t, router, http.MethodGet, "/character", nil, tc.authenticated).Code)
 		})
 	}
@@ -122,14 +122,14 @@ func TestCharacterHandlerGetCharacter(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			h := NewCharacterHandler(tc.service)
 			router := gin.New()
-			router.GET("/character/:id", auth.RequireUser(testTokens), h.GetCharacter)
+			router.GET("/character/:id", auth.RequireUser(testTokens, &MockUserService{}), h.GetCharacter)
 			assert.Equal(t, tc.expectedStatus, perform(t, router, http.MethodGet, "/character/"+tc.id, nil, tc.authenticated).Code)
 		})
 	}
 }
 
 func TestCharacterHandlerCreateCharacter(t *testing.T) {
-	valid := model.Character{Name: "Hallen Weaver", Age: 20}
+	valid := model.Character{Name: "Hallen Weaver", Age: intPtr(20)}
 	cases := map[string]characterCase{
 		"Normal Path Test": {
 			service:        &MockCharacterService{},
@@ -160,7 +160,7 @@ func TestCharacterHandlerCreateCharacter(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			h := NewCharacterHandler(tc.service)
 			router := gin.New()
-			router.POST("/character", auth.RequireUser(testTokens), h.CreateCharacter)
+			router.POST("/character", auth.RequireUser(testTokens, &MockUserService{}), h.CreateCharacter)
 			assert.Equal(t, tc.expectedStatus, perform(t, router, http.MethodPost, "/character", tc.body, tc.authenticated).Code)
 		})
 	}
@@ -168,7 +168,7 @@ func TestCharacterHandlerCreateCharacter(t *testing.T) {
 
 func TestCharacterHandlerUpdateCharacter(t *testing.T) {
 	validID := bson.NewObjectID().Hex()
-	valid := model.Character{Name: "Hallen Weaver", Age: 21}
+	valid := model.Character{Name: "Hallen Weaver", Age: intPtr(21)}
 	cases := map[string]characterCase{
 		"Normal Path Test": {
 			service:        &MockCharacterService{},
@@ -210,11 +210,38 @@ func TestCharacterHandlerUpdateCharacter(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			h := NewCharacterHandler(tc.service)
 			router := gin.New()
-			router.PUT("/character/:id", auth.RequireUser(testTokens), h.UpdateCharacter)
+			router.PUT("/character/:id", auth.RequireUser(testTokens, &MockUserService{}), h.UpdateCharacter)
 			target := fmt.Sprintf("/character/%s", tc.id)
 			assert.Equal(t, tc.expectedStatus, perform(t, router, http.MethodPut, target, tc.body, tc.authenticated).Code)
 		})
 	}
+}
+
+func intPtr(n int) *int { return &n }
+
+func TestCreateCharacterAcceptsZeroAge(t *testing.T) {
+	h := NewCharacterHandler(&MockCharacterService{})
+	router := gin.New()
+	router.POST("/character", auth.RequireUser(testTokens, &MockUserService{}), h.CreateCharacter)
+	status := perform(t, router, http.MethodPost, "/character", map[string]any{"name": "Ada", "age": 0}, true).Code
+	assert.Equal(t, http.StatusCreated, status)
+}
+
+func TestCreateCharacterRejectsMissingAge(t *testing.T) {
+	h := NewCharacterHandler(&MockCharacterService{})
+	router := gin.New()
+	router.POST("/character", auth.RequireUser(testTokens, &MockUserService{}), h.CreateCharacter)
+	status := perform(t, router, http.MethodPost, "/character", map[string]any{"name": "Ada"}, true).Code
+	assert.Equal(t, http.StatusBadRequest, status)
+}
+
+func TestUpdateCharacterRejectsMissingAge(t *testing.T) {
+	h := NewCharacterHandler(&MockCharacterService{})
+	router := gin.New()
+	id := bson.NewObjectID().Hex()
+	router.PUT("/character/:id", auth.RequireUser(testTokens, &MockUserService{}), h.UpdateCharacter)
+	status := perform(t, router, http.MethodPut, "/character/"+id, map[string]any{"name": "Ada"}, true).Code
+	assert.Equal(t, http.StatusBadRequest, status)
 }
 
 func TestCharacterHandlerDeleteCharacter(t *testing.T) {
@@ -249,7 +276,7 @@ func TestCharacterHandlerDeleteCharacter(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			h := NewCharacterHandler(tc.service)
 			router := gin.New()
-			router.DELETE("/character/:id", auth.RequireUser(testTokens), h.DeleteCharacter)
+			router.DELETE("/character/:id", auth.RequireUser(testTokens, &MockUserService{}), h.DeleteCharacter)
 			target := fmt.Sprintf("/character/%s", tc.id)
 			assert.Equal(t, tc.expectedStatus, perform(t, router, http.MethodDelete, target, nil, tc.authenticated).Code)
 		})

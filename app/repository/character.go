@@ -3,6 +3,8 @@ package repository
 import (
 	"context"
 	"errors"
+	"fmt"
+	"log/slog"
 
 	"github.com/HallenWeaver/go-rest-api-example/app/apperr"
 	"github.com/HallenWeaver/go-rest-api-example/app/model"
@@ -27,6 +29,24 @@ func NewCharacterRepository(client *mongo.Client) *CharacterRepository {
 	return &CharacterRepository{
 		characterCollection: client.Database("charDB").Collection("characters"),
 	}
+}
+
+// BackfillMissingAges sets age to 0 on characters saved before age was required.
+// Those documents omitted the field because 0 was treated as empty.
+// Characters that already have an age are left unchanged. Running it again changes nothing.
+func (cr *CharacterRepository) BackfillMissingAges(ctx context.Context) error {
+	result, err := cr.characterCollection.UpdateMany(ctx, bson.D{
+		{Key: "age", Value: nil},
+	}, bson.D{
+		{Key: "$set", Value: bson.D{{Key: "age", Value: 0}}},
+	})
+	if err != nil {
+		return fmt.Errorf("backfill character ages: %w", err)
+	}
+	if result.ModifiedCount > 0 {
+		slog.Info("backfilled missing character ages", "updated", result.ModifiedCount)
+	}
+	return nil
 }
 
 func (cr *CharacterRepository) FindAllByUser(ctx context.Context, ownerID string, count int64) ([]*model.Character, error) {
