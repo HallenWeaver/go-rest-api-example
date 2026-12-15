@@ -71,6 +71,17 @@ func TestCreateUserRejectsLongPasswordBeforeSave(t *testing.T) {
 	assert.Zero(t, repo.creates)
 }
 
+func TestCreateUserRejectsMultibytePasswordBelowEightCharacters(t *testing.T) {
+	repo := &recordingUserRepository{}
+	svc := NewUserService(repo)
+	user := validUser()
+	user.Password = "éééé"
+
+	_, err := svc.CreateUser(context.Background(), user, model.Standard)
+	assert.ErrorIs(t, err, apperr.ErrInvalidInput)
+	assert.Zero(t, repo.creates)
+}
+
 func TestCreateUserRejectsShortPasswordBeforeSave(t *testing.T) {
 	repo := &recordingUserRepository{}
 	svc := NewUserService(repo)

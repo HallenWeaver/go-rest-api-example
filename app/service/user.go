@@ -112,7 +112,7 @@ func validateNewUser(user model.User) error {
 	if utf8.RuneCountInString(user.Username) > maxUsernameLength {
 		return fmt.Errorf("%w: username is too long", apperr.ErrInvalidInput)
 	}
-	if len(user.Password) < minPasswordLength {
+	if utf8.RuneCountInString(user.Password) < minPasswordLength {
 		return fmt.Errorf("%w: password must be at least %d characters", apperr.ErrInvalidInput, minPasswordLength)
 	}
 	if len(user.Password) > maxPasswordLength {
