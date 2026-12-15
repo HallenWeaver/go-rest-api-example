@@ -1,9 +1,10 @@
 package service
 
 import (
-	"alexandre/gorest/app/model"
-	"alexandre/gorest/app/repository"
 	"context"
+
+	"github.com/HallenWeaver/go-rest-api-example/app/model"
+	"github.com/HallenWeaver/go-rest-api-example/app/repository"
 )
 
 type IUserService interface {
@@ -16,9 +17,7 @@ type UserService struct {
 }
 
 func NewUserService(userRepository repository.IUserRepository) *UserService {
-	return &UserService{
-		UserRepository: userRepository,
-	}
+	return &UserService{UserRepository: userRepository}
 }
 
 func (us *UserService) CreateUser(ctx context.Context, newUser model.User, role model.UserRole) (*model.User, error) {

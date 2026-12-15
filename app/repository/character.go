@@ -1,23 +1,22 @@
 package repository
 
 import (
-	"alexandre/gorest/app/model"
 	"context"
-	"fmt"
-	"log"
+	"errors"
 
-	"go.mongodb.org/mongo-driver/bson"
-	"go.mongodb.org/mongo-driver/bson/primitive"
-	"go.mongodb.org/mongo-driver/mongo"
-	"go.mongodb.org/mongo-driver/mongo/options"
+	"github.com/HallenWeaver/go-rest-api-example/app/apperr"
+	"github.com/HallenWeaver/go-rest-api-example/app/model"
+	"go.mongodb.org/mongo-driver/v2/bson"
+	"go.mongodb.org/mongo-driver/v2/mongo"
+	"go.mongodb.org/mongo-driver/v2/mongo/options"
 )
 
 type ICharacterRepository interface {
 	FindAllByUser(ctx context.Context, ownerID string, count int64) ([]*model.Character, error)
-	FindByCharacterId(ctx context.Context, ownerId string, characterId primitive.ObjectID) (*model.Character, error)
+	FindByCharacterID(ctx context.Context, ownerID string, characterID bson.ObjectID) (*model.Character, error)
 	CreateCharacter(ctx context.Context, newCharacter model.Character) (*model.Character, error)
-	UpdateCharacter(ctx context.Context, newCharacter model.Character) (bool, error)
-	DeleteCharacter(ctx context.Context, ownerId string, characterId primitive.ObjectID) (bool, error)
+	UpdateCharacter(ctx context.Context, newCharacter model.Character) error
+	DeleteCharacter(ctx context.Context, ownerID string, characterID bson.ObjectID) error
 }
 
 type CharacterRepository struct {
@@ -25,80 +24,90 @@ type CharacterRepository struct {
 }
 
 func NewCharacterRepository(client *mongo.Client) *CharacterRepository {
-	characterRepoDatabase := client.Database("charDB")
-	characterCollection := characterRepoDatabase.Collection("characters")
-	return &CharacterRepository{characterCollection: characterCollection}
+	return &CharacterRepository{
+		characterCollection: client.Database("charDB").Collection("characters"),
+	}
 }
 
 func (cr *CharacterRepository) FindAllByUser(ctx context.Context, ownerID string, count int64) ([]*model.Character, error) {
-	characters := make([]*model.Character, 0)
-	//Set the limit of the number of record to find
-	findOptions := options.Find()
-	findOptions.SetLimit(count)
-	cursor, err := cr.characterCollection.Find(ctx, bson.D{{Key: "ownerid", Value: ownerID}}, findOptions)
+	cursor, err := cr.characterCollection.Find(
+		ctx,
+		bson.D{{Key: "ownerid", Value: ownerID}},
+		options.Find().SetLimit(count),
+	)
 	if err != nil {
-		log.Fatal(err)
+		return nil, err
 	}
+	defer cursor.Close(ctx)
 
+	characters := make([]*model.Character, 0)
 	for cursor.Next(ctx) {
-		//Create a value into which the single document can be decoded
-		var character *model.Character
-		err := cursor.Decode(&character)
-		if err != nil {
-			log.Fatal(err)
+		var character model.Character
+		if err := cursor.Decode(&character); err != nil {
+			return nil, err
 		}
-
-		characters = append(characters, character)
-
+		characters = append(characters, &character)
 	}
-
 	if err := cursor.Err(); err != nil {
-		log.Fatal(err)
+		return nil, err
 	}
-
-	//Close the cursor once finished
-	cursor.Close(ctx)
-
 	return characters, nil
 }
 
-func (cr *CharacterRepository) FindByCharacterId(ctx context.Context, ownerId string, characterId primitive.ObjectID) (*model.Character, error) {
+func (cr *CharacterRepository) FindByCharacterID(ctx context.Context, ownerID string, characterID bson.ObjectID) (*model.Character, error) {
 	character := &model.Character{}
-	err := cr.characterCollection.FindOne(ctx, model.Character{ID: characterId, OwnerId: ownerId}).Decode(&character)
+	err := cr.characterCollection.FindOne(ctx, bson.D{
+		{Key: "_id", Value: characterID},
+		{Key: "ownerid", Value: ownerID},
+	}).Decode(character)
+	if errors.Is(err, mongo.ErrNoDocuments) {
+		return nil, apperr.ErrNotFound
+	}
 	if err != nil {
-		return &model.Character{}, err
+		return nil, err
 	}
 	return character, nil
 }
 
 func (cr *CharacterRepository) CreateCharacter(ctx context.Context, newCharacter model.Character) (*model.Character, error) {
-	newCharacter.ID = primitive.NewObjectID()
-	_, err := cr.characterCollection.InsertOne(ctx, newCharacter)
-
-	if err != nil {
+	newCharacter.ID = bson.NewObjectID()
+	if _, err := cr.characterCollection.InsertOne(ctx, newCharacter); err != nil {
 		return nil, err
 	}
-
 	return &newCharacter, nil
 }
 
-func (cr *CharacterRepository) UpdateCharacter(ctx context.Context, newCharacter model.Character) (bool, error) {
-	_, err := cr.characterCollection.UpdateOne(ctx, bson.D{{Key: "_id", Value: &newCharacter.ID}}, bson.M{"$set": newCharacter})
-
+func (cr *CharacterRepository) UpdateCharacter(ctx context.Context, newCharacter model.Character) error {
+	result, err := cr.characterCollection.UpdateOne(
+		ctx,
+		bson.D{
+			{Key: "_id", Value: newCharacter.ID},
+			{Key: "ownerid", Value: newCharacter.OwnerID},
+		},
+		bson.M{"$set": bson.M{
+			"name": newCharacter.Name,
+			"age":  newCharacter.Age,
+		}},
+	)
 	if err != nil {
-		fmt.Printf("Error: %+v\n", err)
-		return false, err
+		return err
 	}
-
-	return true, nil
+	if result.MatchedCount == 0 {
+		return apperr.ErrNotFound
+	}
+	return nil
 }
 
-func (cr *CharacterRepository) DeleteCharacter(ctx context.Context, ownerId string, characterId primitive.ObjectID) (bool, error) {
-	_, err := cr.characterCollection.DeleteOne(ctx, bson.D{{Key: "ownerid", Value: ownerId}, {Key: "_id", Value: characterId}})
-
+func (cr *CharacterRepository) DeleteCharacter(ctx context.Context, ownerID string, characterID bson.ObjectID) error {
+	result, err := cr.characterCollection.DeleteOne(ctx, bson.D{
+		{Key: "ownerid", Value: ownerID},
+		{Key: "_id", Value: characterID},
+	})
 	if err != nil {
-		return false, err
+		return err
 	}
-
-	return true, nil
+	if result.DeletedCount == 0 {
+		return apperr.ErrNotFound
+	}
+	return nil
 }

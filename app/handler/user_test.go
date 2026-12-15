@@ -1,13 +1,13 @@
 package handler
 
 import (
-	"alexandre/gorest/app/model"
 	"bytes"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 
+	"github.com/HallenWeaver/go-rest-api-example/app/model"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
 )
@@ -22,35 +22,32 @@ func TestUserHandler(t *testing.T) {
 	testCases := map[string]MockUserTestCaseWrapper{
 		"Normal Path Test": {
 			userService:        &MockUserService{},
-			isValidTesting:     true,
 			userPayload:        &testUserOK,
 			ExpectedStatusCode: http.StatusCreated,
 		},
 		"Invalid Login Payload Test": {
 			userService:        &MockUserService{},
-			isValidTesting:     true,
 			userPayload:        "{",
 			ExpectedStatusCode: http.StatusBadRequest,
 		},
 		"User Service Error Test": {
 			userService:        &MockUserServiceWithErrors{},
-			isValidTesting:     false,
 			userPayload:        &testUserOK,
-			ExpectedStatusCode: http.StatusUnprocessableEntity,
+			ExpectedStatusCode: http.StatusInternalServerError,
 		},
 	}
 
 	for testName, testCase := range testCases {
 		t.Run(testName, func(t *testing.T) {
 			userHandler := NewUserHandler(testCase.userService)
-
-			router := gin.Default()
+			router := gin.New()
 			router.POST("/user", userHandler.CreateStandardUser)
 
 			jsonValue, err := json.Marshal(testCase.userPayload)
-			assert.Nil(t, err)
+			assert.NoError(t, err)
 
-			req, _ := http.NewRequest("POST", "/user", bytes.NewBuffer(jsonValue))
+			req := httptest.NewRequest(http.MethodPost, "/user", bytes.NewBuffer(jsonValue))
+			req.Header.Set("Content-Type", "application/json")
 			httpRecorder := httptest.NewRecorder()
 			router.ServeHTTP(httpRecorder, req)
 

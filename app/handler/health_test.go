@@ -10,14 +10,19 @@ import (
 )
 
 func TestHealthHandler(t *testing.T) {
-	healthHandler := NewHealthHandler()
+	healthHandler := NewHealthHandler(nil)
 
-	router := gin.Default()
+	router := gin.New()
 	router.GET("/health", healthHandler.GetAPIHealth)
+	router.GET("/ready", healthHandler.GetReadiness)
 
-	req, _ := http.NewRequest("GET", "/health", nil)
-	httpRecorder := httptest.NewRecorder()
-	router.ServeHTTP(httpRecorder, req)
+	req := httptest.NewRequest(http.MethodGet, "/health", nil)
+	recorder := httptest.NewRecorder()
+	router.ServeHTTP(recorder, req)
+	assert.Equal(t, http.StatusOK, recorder.Code)
 
-	assert.Equal(t, http.StatusOK, httpRecorder.Code)
+	req = httptest.NewRequest(http.MethodGet, "/ready", nil)
+	recorder = httptest.NewRecorder()
+	router.ServeHTTP(recorder, req)
+	assert.Equal(t, http.StatusServiceUnavailable, recorder.Code)
 }

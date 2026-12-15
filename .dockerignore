@@ -1,0 +1,7 @@
+.git
+.github
+gorest
+api
+*.md
+insomnia
+startup.sh

@@ -1,0 +1,30 @@
+package handler
+
+import (
+	"errors"
+	"log/slog"
+	"net/http"
+
+	"github.com/HallenWeaver/go-rest-api-example/app/apperr"
+	"github.com/gin-gonic/gin"
+)
+
+func writeServiceError(c *gin.Context, err error) {
+	switch {
+	case errors.Is(err, apperr.ErrNotFound):
+		c.JSON(http.StatusNotFound, gin.H{"error": "not found"})
+	case errors.Is(err, apperr.ErrConflict):
+		c.JSON(http.StatusConflict, gin.H{"error": "already exists"})
+	case errors.Is(err, apperr.ErrInvalidCredentials):
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "invalid credentials"})
+	case errors.Is(err, apperr.ErrInvalidInput):
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+	default:
+		slog.Error("request failed", "error", err, "path", c.Request.URL.Path)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "internal server error"})
+	}
+}
+
+func writeUnauthorized(c *gin.Context) {
+	c.JSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
+}

@@ -1,10 +1,10 @@
 package model
 
-import "go.mongodb.org/mongo-driver/bson/primitive"
+import "go.mongodb.org/mongo-driver/v2/bson"
 
 type Character struct {
-	ID      primitive.ObjectID `json:"id,omitempty" bson:"_id,omitempty"`
-	OwnerId string             `json:"ownerid,omitempty" bson:"ownerid,omitempty"`
-	Name    string             `json:"name,omitempty" bson:"name,omitempty"`
-	Age     int                `json:"age,omitempty" bson:"age,omitempty"`
+	ID      bson.ObjectID `json:"id,omitempty" bson:"_id,omitempty"`
+	OwnerID string        `json:"ownerid,omitempty" bson:"ownerid,omitempty"`
+	Name    string        `json:"name" bson:"name,omitempty" binding:"required"`
+	Age     int           `json:"age" bson:"age,omitempty" binding:"gte=0"`
 }

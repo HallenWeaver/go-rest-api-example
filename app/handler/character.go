@@ -1,14 +1,21 @@
 package handler
 
 import (
-	"alexandre/gorest/app/helper"
-	"alexandre/gorest/app/model"
-	"alexandre/gorest/app/service"
-
+	"fmt"
 	"net/http"
+	"strconv"
 
+	"github.com/HallenWeaver/go-rest-api-example/app/apperr"
+	"github.com/HallenWeaver/go-rest-api-example/app/auth"
+	"github.com/HallenWeaver/go-rest-api-example/app/model"
+	"github.com/HallenWeaver/go-rest-api-example/app/service"
 	"github.com/gin-gonic/gin"
-	"go.mongodb.org/mongo-driver/bson/primitive"
+	"go.mongodb.org/mongo-driver/v2/bson"
+)
+
+const (
+	defaultCharacterLimit = 10
+	maxCharacterLimit     = 100
 )
 
 type CharacterHandler struct {
@@ -16,122 +23,129 @@ type CharacterHandler struct {
 }
 
 func NewCharacterHandler(characterService service.ICharacterService) *CharacterHandler {
-	return &CharacterHandler{
-		CharacterService: characterService,
-	}
+	return &CharacterHandler{CharacterService: characterService}
 }
 
 func (h *CharacterHandler) GetCharacters(c *gin.Context) {
-	ownerID, err := helper.ParseUserDataFromToken(c)
-	if err != nil {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": err.Error()})
+	ownerID, ok := auth.CurrentUserID(c)
+	if !ok {
+		writeUnauthorized(c)
 		return
 	}
 
-	characters, err := h.CharacterService.GetCharacters(c, ownerID, 10)
+	limit, err := parseLimit(c)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		writeServiceError(c, err)
 		return
 	}
 
-	c.IndentedJSON(http.StatusOK, characters)
+	characters, err := h.CharacterService.GetCharacters(c.Request.Context(), ownerID, limit)
+	if err != nil {
+		writeServiceError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, characters)
 }
 
 func (h *CharacterHandler) GetCharacter(c *gin.Context) {
-	ownerID, err := helper.ParseUserDataFromToken(c)
-	if err != nil {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": err.Error()})
+	ownerID, ok := auth.CurrentUserID(c)
+	if !ok {
+		writeUnauthorized(c)
 		return
 	}
 
-	characterId, err := primitive.ObjectIDFromHex(c.Param("id"))
+	characterID, err := bson.ObjectIDFromHex(c.Param("id"))
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid character id"})
 		return
 	}
 
-	character, err := h.CharacterService.GetCharacter(c, ownerID, characterId)
+	character, err := h.CharacterService.GetCharacter(c.Request.Context(), ownerID, characterID)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		writeServiceError(c, err)
 		return
 	}
-
-	c.IndentedJSON(http.StatusOK, character)
+	c.JSON(http.StatusOK, character)
 }
 
 func (h *CharacterHandler) CreateCharacter(c *gin.Context) {
-	ownerID, err := helper.ParseUserDataFromToken(c)
-	if err != nil {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": err.Error()})
+	ownerID, ok := auth.CurrentUserID(c)
+	if !ok {
+		writeUnauthorized(c)
 		return
 	}
 
 	var newCharacter model.Character
-
-	if err := c.BindJSON(&newCharacter); err != nil {
+	if err := c.ShouldBindJSON(&newCharacter); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
+	newCharacter.OwnerID = ownerID
 
-	newCharacter.OwnerId = ownerID
-
-	savedCharacter, err := h.CharacterService.CreateCharacter(c, newCharacter)
-
+	savedCharacter, err := h.CharacterService.CreateCharacter(c.Request.Context(), newCharacter)
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
-	} else {
-		c.IndentedJSON(http.StatusCreated, savedCharacter)
+		writeServiceError(c, err)
+		return
 	}
+	c.JSON(http.StatusCreated, savedCharacter)
 }
 
 func (h *CharacterHandler) UpdateCharacter(c *gin.Context) {
+	ownerID, ok := auth.CurrentUserID(c)
+	if !ok {
+		writeUnauthorized(c)
+		return
+	}
+
 	var editCharacter model.Character
-
-	if err := c.BindJSON(&editCharacter); err != nil {
-		return
-	}
-
-	ownerID, err := helper.ParseUserDataFromToken(c)
-	if err != nil {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": err.Error()})
-		return
-	}
-	editCharacter.OwnerId = ownerID
-
-	characterId, err := primitive.ObjectIDFromHex(c.Param("id"))
-
-	if err != nil {
+	if err := c.ShouldBindJSON(&editCharacter); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
 
-	editCharacter.ID = characterId
-
-	success, err := h.CharacterService.UpdateCharacter(c, editCharacter)
-	if success {
-		c.IndentedJSON(http.StatusOK, editCharacter)
-	} else {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+	characterID, err := bson.ObjectIDFromHex(c.Param("id"))
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid character id"})
+		return
 	}
+	editCharacter.ID = characterID
+	editCharacter.OwnerID = ownerID
+
+	if err := h.CharacterService.UpdateCharacter(c.Request.Context(), editCharacter); err != nil {
+		writeServiceError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, editCharacter)
 }
 
 func (h *CharacterHandler) DeleteCharacter(c *gin.Context) {
-	ownerID, err := helper.ParseUserDataFromToken(c)
-	if err != nil {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": err.Error()})
-		return
-	}
-	characterId, err := primitive.ObjectIDFromHex(c.Param("id"))
-
-	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+	ownerID, ok := auth.CurrentUserID(c)
+	if !ok {
+		writeUnauthorized(c)
 		return
 	}
 
-	success, err := h.CharacterService.DeleteCharacter(c, ownerID, characterId)
-	if success {
-		c.JSON(http.StatusNoContent, gin.H{})
-	} else {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+	characterID, err := bson.ObjectIDFromHex(c.Param("id"))
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid character id"})
+		return
 	}
+
+	if err := h.CharacterService.DeleteCharacter(c.Request.Context(), ownerID, characterID); err != nil {
+		writeServiceError(c, err)
+		return
+	}
+	c.Status(http.StatusNoContent)
+}
+
+func parseLimit(c *gin.Context) (int64, error) {
+	raw := c.Query("limit")
+	if raw == "" {
+		return defaultCharacterLimit, nil
+	}
+	n, err := strconv.ParseInt(raw, 10, 64)
+	if err != nil || n < 1 || n > maxCharacterLimit {
+		return 0, fmt.Errorf("%w: limit must be an integer from 1 to %d", apperr.ErrInvalidInput, maxCharacterLimit)
+	}
+	return n, nil
 }

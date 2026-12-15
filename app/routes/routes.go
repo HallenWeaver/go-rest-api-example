@@ -1,53 +1,56 @@
 package routes
 
 import (
-	"alexandre/gorest/app/handler"
-	"alexandre/gorest/app/middleware"
-	"alexandre/gorest/app/repository"
-	"alexandre/gorest/app/service"
-
+	"github.com/HallenWeaver/go-rest-api-example/app/auth"
+	"github.com/HallenWeaver/go-rest-api-example/app/handler"
+	"github.com/HallenWeaver/go-rest-api-example/app/repository"
+	"github.com/HallenWeaver/go-rest-api-example/app/service"
 	"github.com/gin-gonic/gin"
-	"go.mongodb.org/mongo-driver/mongo"
+	"go.mongodb.org/mongo-driver/v2/mongo"
 )
 
-func InitializeRoutes(router *gin.Engine, mongoClient *mongo.Client) {
+func InitializeRoutes(router *gin.Engine, mongoClient *mongo.Client, tokens *auth.Service) error {
 	characterRepository := repository.NewCharacterRepository(mongoClient)
 	characterService := service.NewCharacterService(characterRepository)
 	characterHandler := handler.NewCharacterHandler(characterService)
-	initializeCharacterRoutes(router, characterHandler)
+	initializeCharacterRoutes(router, characterHandler, tokens)
 
-	userRepository := repository.NewUserRepository(mongoClient)
+	userRepository, err := repository.NewUserRepository(mongoClient)
+	if err != nil {
+		return err
+	}
 	userService := service.NewUserService(userRepository)
 	userHandler := handler.NewUserHandler(userService)
 	initializeUserRoutes(router, userHandler)
 
-	authenticationHandler := handler.NewAuthenticationHandler(userService)
+	authenticationHandler := handler.NewAuthenticationHandler(userService, tokens)
 	initializeAuthenticationRoutes(router, authenticationHandler)
 
-	healthHandler := handler.NewHealthHandler()
+	healthHandler := handler.NewHealthHandler(mongoClient)
 	initializeHealthRoutes(router, healthHandler)
+	return nil
 }
 
-func initializeCharacterRoutes(router *gin.Engine, characterHandler *handler.CharacterHandler) {
-	characterV1 := router.Group("/character").Use(middleware.Auth())
-	characterV1.GET("", characterHandler.GetCharacters)
-	characterV1.GET("/:id", characterHandler.GetCharacter)
-	characterV1.POST("", characterHandler.CreateCharacter)
-	characterV1.PUT("/:id", characterHandler.UpdateCharacter)
-	characterV1.DELETE("/:id", characterHandler.DeleteCharacter)
+func initializeCharacterRoutes(router *gin.Engine, characterHandler *handler.CharacterHandler, tokens *auth.Service) {
+	character := router.Group("/character", auth.RequireUser(tokens))
+	character.GET("", characterHandler.GetCharacters)
+	character.GET("/:id", characterHandler.GetCharacter)
+	character.POST("", characterHandler.CreateCharacter)
+	character.PUT("/:id", characterHandler.UpdateCharacter)
+	character.DELETE("/:id", characterHandler.DeleteCharacter)
 }
 
 func initializeUserRoutes(router *gin.Engine, userHandler *handler.UserHandler) {
-	userV1 := router.Group("/user")
-	userV1.POST("", userHandler.CreateStandardUser)
+	user := router.Group("/user")
+	user.POST("", userHandler.CreateStandardUser)
 }
 
 func initializeAuthenticationRoutes(router *gin.Engine, authenticationHandler *handler.AuthenticationHandler) {
-	userV1 := router.Group("/authenticate")
-	userV1.POST("", authenticationHandler.LoginUser)
+	authenticate := router.Group("/authenticate")
+	authenticate.POST("", authenticationHandler.LoginUser)
 }
 
 func initializeHealthRoutes(router *gin.Engine, healthHandler *handler.HealthHandler) {
-	healthV1 := router.Group("/health")
-	healthV1.GET("", healthHandler.GetAPIHealth)
+	router.GET("/health", healthHandler.GetAPIHealth)
+	router.GET("/ready", healthHandler.GetReadiness)
 }

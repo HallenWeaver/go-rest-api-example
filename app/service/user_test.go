@@ -1,14 +1,13 @@
 package service
 
 import (
-	"alexandre/gorest/app/helper"
-	"alexandre/gorest/app/model"
-	"alexandre/gorest/app/repository"
 	"context"
 	"testing"
-)
 
-// Defining Mock User Repositories
+	"github.com/HallenWeaver/go-rest-api-example/app/helper"
+	"github.com/HallenWeaver/go-rest-api-example/app/model"
+	"github.com/HallenWeaver/go-rest-api-example/app/repository"
+)
 
 type MockUserRepository struct{}
 
@@ -38,7 +37,6 @@ type MockUserRepositoryWrapper struct {
 	isValidTesting bool
 }
 
-// Building Actual Tests
 func TestUserService(t *testing.T) {
 	userRepos := []MockUserRepositoryWrapper{
 		{userRepo: &MockUserRepository{}, isValidTesting: true},

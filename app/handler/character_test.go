@@ -1,9 +1,6 @@
 package handler
 
 import (
-	"alexandre/gorest/app/helper"
-	"alexandre/gorest/app/model"
-	"alexandre/gorest/app/service"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -12,381 +9,275 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/HallenWeaver/go-rest-api-example/app/auth"
+	"github.com/HallenWeaver/go-rest-api-example/app/helper"
+	"github.com/HallenWeaver/go-rest-api-example/app/model"
+	"github.com/HallenWeaver/go-rest-api-example/app/service"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
-	"go.mongodb.org/mongo-driver/bson/primitive"
+	"go.mongodb.org/mongo-driver/v2/bson"
 )
 
 type MockCharacterService struct{}
 
 type MockCharacterServiceWithErrors struct{}
 
-func (mcs *MockCharacterService) GetCharacters(ctx context.Context, ownerId string, limit int64) ([]*model.Character, error) {
+func (mcs *MockCharacterService) GetCharacters(ctx context.Context, ownerID string, limit int64) ([]*model.Character, error) {
 	return []*model.Character{}, nil
 }
-func (mcs *MockCharacterService) GetCharacter(ctx context.Context, ownerId string, characterId primitive.ObjectID) (*model.Character, error) {
+func (mcs *MockCharacterService) GetCharacter(ctx context.Context, ownerID string, characterID bson.ObjectID) (*model.Character, error) {
 	return &model.Character{}, nil
 }
 func (mcs *MockCharacterService) CreateCharacter(ctx context.Context, newCharacter model.Character) (*model.Character, error) {
 	return &model.Character{}, nil
 }
-func (mcs *MockCharacterService) UpdateCharacter(ctx context.Context, newCharacter model.Character) (bool, error) {
-	return true, nil
+func (mcs *MockCharacterService) UpdateCharacter(ctx context.Context, newCharacter model.Character) error {
+	return nil
 }
-func (mcs *MockCharacterService) DeleteCharacter(ctx context.Context, ownerId string, characterId primitive.ObjectID) (bool, error) {
-	return true, nil
+func (mcs *MockCharacterService) DeleteCharacter(ctx context.Context, ownerID string, characterID bson.ObjectID) error {
+	return nil
 }
 
-func (mcswe *MockCharacterServiceWithErrors) GetCharacters(ctx context.Context, ownerId string, limit int64) ([]*model.Character, error) {
+func (mcswe *MockCharacterServiceWithErrors) GetCharacters(ctx context.Context, ownerID string, limit int64) ([]*model.Character, error) {
 	return []*model.Character{}, helper.ErrorMessageTesting
 }
-func (mcswe *MockCharacterServiceWithErrors) GetCharacter(ctx context.Context, ownerId string, characterId primitive.ObjectID) (*model.Character, error) {
+func (mcswe *MockCharacterServiceWithErrors) GetCharacter(ctx context.Context, ownerID string, characterID bson.ObjectID) (*model.Character, error) {
 	return nil, helper.ErrorMessageTesting
 }
 func (mcswe *MockCharacterServiceWithErrors) CreateCharacter(ctx context.Context, newCharacter model.Character) (*model.Character, error) {
 	return nil, helper.ErrorMessageTesting
 }
-func (mcswe *MockCharacterServiceWithErrors) UpdateCharacter(ctx context.Context, newCharacter model.Character) (bool, error) {
-	return false, helper.ErrorMessageTesting
+func (mcswe *MockCharacterServiceWithErrors) UpdateCharacter(ctx context.Context, newCharacter model.Character) error {
+	return helper.ErrorMessageTesting
 }
-func (mcswe *MockCharacterServiceWithErrors) DeleteCharacter(ctx context.Context, ownerId string, characterId primitive.ObjectID) (bool, error) {
-	return false, helper.ErrorMessageTesting
+func (mcswe *MockCharacterServiceWithErrors) DeleteCharacter(ctx context.Context, ownerID string, characterID bson.ObjectID) error {
+	return helper.ErrorMessageTesting
 }
 
-type MockCharacterTestCaseWrapper struct {
-	CharacterService      service.ICharacterService
-	IsValidTesting        bool
-	IsValidAuthentication bool
-	ExpectedStatusCode    int
-	Args                  map[string]interface{}
+type characterCase struct {
+	service        service.ICharacterService
+	authenticated  bool
+	expectedStatus int
+	id             string
+	body           any
 }
 
 func TestCharacterHandlerGetCharacters(t *testing.T) {
-	testCases := map[string]MockCharacterTestCaseWrapper{
+	cases := map[string]characterCase{
 		"Normal Path Test": {
-			CharacterService:      &MockCharacterService{},
-			IsValidTesting:        true,
-			IsValidAuthentication: true,
-			ExpectedStatusCode:    http.StatusOK,
+			service:        &MockCharacterService{},
+			authenticated:  true,
+			expectedStatus: http.StatusOK,
 		},
 		"Unauthorized User Test": {
-			CharacterService:      &MockCharacterService{},
-			IsValidTesting:        true,
-			IsValidAuthentication: false,
-			ExpectedStatusCode:    http.StatusUnauthorized,
+			service:        &MockCharacterService{},
+			authenticated:  false,
+			expectedStatus: http.StatusUnauthorized,
 		},
 		"Character Service Error Test": {
-			CharacterService:      &MockCharacterServiceWithErrors{},
-			IsValidTesting:        false,
-			IsValidAuthentication: true,
-			ExpectedStatusCode:    http.StatusInternalServerError,
+			service:        &MockCharacterServiceWithErrors{},
+			authenticated:  true,
+			expectedStatus: http.StatusInternalServerError,
 		},
 	}
-
-	for testName, testCase := range testCases {
-		t.Run(testName, func(t *testing.T) {
-			characterHandler := NewCharacterHandler(testCase.CharacterService)
-
-			router := gin.Default()
-			router.GET("/character", characterHandler.GetCharacters)
-
-			req := httptest.NewRequest("GET", "/character", http.NoBody)
-			tokenString, err := helper.GenerateJWT(primitive.NewObjectID().Hex())
-			assert.Nil(t, err)
-
-			if testCase.IsValidAuthentication {
-				req.Header.Set("Authorization", fmt.Sprintf("Bearer %v", tokenString))
-			} else {
-				req.Header.Set("Authorization", "invalid token")
-			}
-			httpRecorder := httptest.NewRecorder()
-			router.ServeHTTP(httpRecorder, req)
-
-			assert.Equal(t, testCase.ExpectedStatusCode, httpRecorder.Code)
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			h := NewCharacterHandler(tc.service)
+			router := gin.New()
+			router.GET("/character", auth.RequireUser(testTokens), h.GetCharacters)
+			assert.Equal(t, tc.expectedStatus, perform(t, router, http.MethodGet, "/character", nil, tc.authenticated).Code)
 		})
 	}
 }
 
 func TestCharacterHandlerGetCharacter(t *testing.T) {
-	testCases := map[string]MockCharacterTestCaseWrapper{
+	validID := bson.NewObjectID().Hex()
+	cases := map[string]characterCase{
 		"Normal Path Test": {
-			CharacterService:      &MockCharacterService{},
-			IsValidTesting:        true,
-			IsValidAuthentication: true,
-			ExpectedStatusCode:    http.StatusOK,
-			Args:                  map[string]interface{}{"ID": primitive.NewObjectID().Hex()},
+			service:        &MockCharacterService{},
+			authenticated:  true,
+			expectedStatus: http.StatusOK,
+			id:             validID,
 		},
 		"Unauthorized User Test": {
-			CharacterService:      &MockCharacterService{},
-			IsValidTesting:        true,
-			IsValidAuthentication: false,
-			ExpectedStatusCode:    http.StatusUnauthorized,
-			Args:                  map[string]interface{}{"ID": primitive.NewObjectID().Hex()},
+			service:        &MockCharacterService{},
+			authenticated:  false,
+			expectedStatus: http.StatusUnauthorized,
+			id:             validID,
 		},
 		"Invalid Character ID Test": {
-			CharacterService:      &MockCharacterService{},
-			IsValidTesting:        true,
-			IsValidAuthentication: true,
-			ExpectedStatusCode:    http.StatusInternalServerError,
-			Args:                  map[string]interface{}{"ID": "abc"},
+			service:        &MockCharacterService{},
+			authenticated:  true,
+			expectedStatus: http.StatusBadRequest,
+			id:             "abc",
 		},
 		"Character Service Error Test": {
-			CharacterService:      &MockCharacterServiceWithErrors{},
-			IsValidTesting:        false,
-			IsValidAuthentication: true,
-			ExpectedStatusCode:    http.StatusInternalServerError,
-			Args:                  map[string]interface{}{"ID": primitive.NewObjectID().Hex()},
+			service:        &MockCharacterServiceWithErrors{},
+			authenticated:  true,
+			expectedStatus: http.StatusInternalServerError,
+			id:             validID,
 		},
 	}
-
-	for testName, testCase := range testCases {
-		t.Run(testName, func(t *testing.T) {
-			characterHandler := NewCharacterHandler(testCase.CharacterService)
-
-			router := gin.Default()
-			router.GET("/character/:id", characterHandler.GetCharacter)
-
-			endpoint := fmt.Sprintf("/character/%v", testCase.Args["ID"])
-			req := httptest.NewRequest("GET", endpoint, http.NoBody)
-			tokenString, err := helper.GenerateJWT(primitive.NewObjectID().Hex())
-			assert.Nil(t, err)
-
-			if testCase.IsValidAuthentication {
-				req.Header.Set("Authorization", fmt.Sprintf("Bearer %v", tokenString))
-			} else {
-				req.Header.Set("Authorization", "invalid token")
-			}
-			httpRecorder := httptest.NewRecorder()
-			router.ServeHTTP(httpRecorder, req)
-
-			assert.Equal(t, testCase.ExpectedStatusCode, httpRecorder.Code)
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			h := NewCharacterHandler(tc.service)
+			router := gin.New()
+			router.GET("/character/:id", auth.RequireUser(testTokens), h.GetCharacter)
+			assert.Equal(t, tc.expectedStatus, perform(t, router, http.MethodGet, "/character/"+tc.id, nil, tc.authenticated).Code)
 		})
 	}
 }
 
 func TestCharacterHandlerCreateCharacter(t *testing.T) {
-	testCases := map[string]MockCharacterTestCaseWrapper{
+	valid := model.Character{Name: "Hallen Weaver", Age: 20}
+	cases := map[string]characterCase{
 		"Normal Path Test": {
-			CharacterService:      &MockCharacterService{},
-			IsValidTesting:        true,
-			IsValidAuthentication: true,
-			ExpectedStatusCode:    http.StatusCreated,
-			Args: map[string]interface{}{"Body": model.Character{
-				Name: "Hallen Weaver",
-				Age:  20,
-			}},
+			service:        &MockCharacterService{},
+			authenticated:  true,
+			expectedStatus: http.StatusCreated,
+			body:           valid,
 		},
 		"Unauthorized User Test": {
-			CharacterService:      &MockCharacterService{},
-			IsValidTesting:        true,
-			IsValidAuthentication: false,
-			ExpectedStatusCode:    http.StatusUnauthorized,
-			Args: map[string]interface{}{"Body": model.Character{
-				Name: "Hallen Weaver",
-				Age:  20,
-			}},
+			service:        &MockCharacterService{},
+			authenticated:  false,
+			expectedStatus: http.StatusUnauthorized,
+			body:           valid,
 		},
 		"Invalid Payload Test": {
-			CharacterService:      &MockCharacterServiceWithErrors{},
-			IsValidTesting:        false,
-			IsValidAuthentication: true,
-			ExpectedStatusCode:    http.StatusBadRequest,
-			Args:                  map[string]interface{}{"Body": "{"},
+			service:        &MockCharacterService{},
+			authenticated:  true,
+			expectedStatus: http.StatusBadRequest,
+			body:           "{",
 		},
 		"Character Service Error Test": {
-			CharacterService:      &MockCharacterServiceWithErrors{},
-			IsValidTesting:        false,
-			IsValidAuthentication: true,
-			ExpectedStatusCode:    http.StatusBadRequest,
-			Args: map[string]interface{}{"Body": model.Character{
-				Name: "Hallen Weaver",
-				Age:  20,
-			}},
+			service:        &MockCharacterServiceWithErrors{},
+			authenticated:  true,
+			expectedStatus: http.StatusInternalServerError,
+			body:           valid,
 		},
 	}
-
-	for testName, testCase := range testCases {
-		t.Run(testName, func(t *testing.T) {
-			characterHandler := NewCharacterHandler(testCase.CharacterService)
-
-			router := gin.Default()
-			router.POST("/character", characterHandler.CreateCharacter)
-
-			jsonValue, err := json.Marshal(testCase.Args["Body"])
-			assert.Nil(t, err)
-
-			req := httptest.NewRequest("POST", "/character", bytes.NewBuffer(jsonValue))
-			tokenString, err := helper.GenerateJWT(primitive.NewObjectID().Hex())
-			assert.Nil(t, err)
-
-			if testCase.IsValidAuthentication {
-				req.Header.Set("Authorization", fmt.Sprintf("Bearer %v", tokenString))
-			} else {
-				req.Header.Set("Authorization", "invalid token")
-			}
-			httpRecorder := httptest.NewRecorder()
-			router.ServeHTTP(httpRecorder, req)
-
-			assert.Equal(t, testCase.ExpectedStatusCode, httpRecorder.Code)
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			h := NewCharacterHandler(tc.service)
+			router := gin.New()
+			router.POST("/character", auth.RequireUser(testTokens), h.CreateCharacter)
+			assert.Equal(t, tc.expectedStatus, perform(t, router, http.MethodPost, "/character", tc.body, tc.authenticated).Code)
 		})
 	}
 }
 
 func TestCharacterHandlerUpdateCharacter(t *testing.T) {
-	testCases := map[string]MockCharacterTestCaseWrapper{
+	validID := bson.NewObjectID().Hex()
+	valid := model.Character{Name: "Hallen Weaver", Age: 21}
+	cases := map[string]characterCase{
 		"Normal Path Test": {
-			CharacterService:      &MockCharacterService{},
-			IsValidTesting:        true,
-			IsValidAuthentication: true,
-			ExpectedStatusCode:    http.StatusOK,
-			Args: map[string]interface{}{
-				"Body": model.Character{
-					Name: "Hallen Weaver",
-					Age:  21,
-				},
-				"ID": primitive.NewObjectID().Hex(),
-			},
+			service:        &MockCharacterService{},
+			authenticated:  true,
+			expectedStatus: http.StatusOK,
+			id:             validID,
+			body:           valid,
 		},
 		"Unauthorized User Test": {
-			CharacterService:      &MockCharacterService{},
-			IsValidTesting:        true,
-			IsValidAuthentication: false,
-			ExpectedStatusCode:    http.StatusUnauthorized,
-			Args: map[string]interface{}{
-				"Body": model.Character{
-					Name: "Hallen Weaver",
-					Age:  21,
-				},
-				"ID": primitive.NewObjectID().Hex(),
-			},
+			service:        &MockCharacterService{},
+			authenticated:  false,
+			expectedStatus: http.StatusUnauthorized,
+			id:             validID,
+			body:           valid,
 		},
 		"Invalid ID Test": {
-			CharacterService:      &MockCharacterService{},
-			IsValidTesting:        true,
-			IsValidAuthentication: true,
-			ExpectedStatusCode:    http.StatusBadRequest,
-			Args: map[string]interface{}{
-				"Body": model.Character{
-					Name: "Hallen Weaver",
-					Age:  21,
-				},
-				"ID": "abc",
-			},
+			service:        &MockCharacterService{},
+			authenticated:  true,
+			expectedStatus: http.StatusBadRequest,
+			id:             "abc",
+			body:           valid,
 		},
 		"Invalid Payload Test": {
-			CharacterService:      &MockCharacterService{},
-			IsValidTesting:        true,
-			IsValidAuthentication: true,
-			ExpectedStatusCode:    http.StatusBadRequest,
-			Args: map[string]interface{}{
-				"Body": "{",
-				"ID":   primitive.NewObjectID().Hex(),
-			},
+			service:        &MockCharacterService{},
+			authenticated:  true,
+			expectedStatus: http.StatusBadRequest,
+			id:             validID,
+			body:           "{",
 		},
 		"Character Service Error Test": {
-			CharacterService:      &MockCharacterServiceWithErrors{},
-			IsValidTesting:        false,
-			IsValidAuthentication: true,
-			ExpectedStatusCode:    http.StatusBadRequest,
-			Args: map[string]interface{}{
-				"Body": model.Character{
-					Name: "Hallen Weaver",
-					Age:  21,
-				},
-				"ID": primitive.NewObjectID().Hex(),
-			},
+			service:        &MockCharacterServiceWithErrors{},
+			authenticated:  true,
+			expectedStatus: http.StatusInternalServerError,
+			id:             validID,
+			body:           valid,
 		},
 	}
-
-	for testName, testCase := range testCases {
-		t.Run(testName, func(t *testing.T) {
-			characterHandler := NewCharacterHandler(testCase.CharacterService)
-
-			router := gin.Default()
-			router.PUT("/character/:id", characterHandler.UpdateCharacter)
-
-			jsonValue, err := json.Marshal(testCase.Args["Body"])
-			assert.Nil(t, err)
-
-			endpoint := fmt.Sprintf("/character/%v", testCase.Args["ID"])
-			req := httptest.NewRequest("PUT", endpoint, bytes.NewBuffer(jsonValue))
-			tokenString, err := helper.GenerateJWT(primitive.NewObjectID().Hex())
-			assert.Nil(t, err)
-
-			if testCase.IsValidAuthentication {
-				req.Header.Set("Authorization", fmt.Sprintf("Bearer %v", tokenString))
-			} else {
-				req.Header.Set("Authorization", "invalid token")
-			}
-			httpRecorder := httptest.NewRecorder()
-			router.ServeHTTP(httpRecorder, req)
-
-			assert.Equal(t, testCase.ExpectedStatusCode, httpRecorder.Code)
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			h := NewCharacterHandler(tc.service)
+			router := gin.New()
+			router.PUT("/character/:id", auth.RequireUser(testTokens), h.UpdateCharacter)
+			target := fmt.Sprintf("/character/%s", tc.id)
+			assert.Equal(t, tc.expectedStatus, perform(t, router, http.MethodPut, target, tc.body, tc.authenticated).Code)
 		})
 	}
 }
 
 func TestCharacterHandlerDeleteCharacter(t *testing.T) {
-	testCases := map[string]MockCharacterTestCaseWrapper{
+	validID := bson.NewObjectID().Hex()
+	cases := map[string]characterCase{
 		"Normal Path Test": {
-			CharacterService:      &MockCharacterService{},
-			IsValidTesting:        true,
-			IsValidAuthentication: true,
-			ExpectedStatusCode:    http.StatusNoContent,
-			Args: map[string]interface{}{
-				"ID": primitive.NewObjectID().Hex(),
-			},
+			service:        &MockCharacterService{},
+			authenticated:  true,
+			expectedStatus: http.StatusNoContent,
+			id:             validID,
 		},
 		"Unauthorized User Test": {
-			CharacterService:      &MockCharacterService{},
-			IsValidTesting:        true,
-			IsValidAuthentication: false,
-			ExpectedStatusCode:    http.StatusUnauthorized,
-			Args: map[string]interface{}{
-				"ID": primitive.NewObjectID().Hex(),
-			},
+			service:        &MockCharacterService{},
+			authenticated:  false,
+			expectedStatus: http.StatusUnauthorized,
+			id:             validID,
 		},
 		"Invalid ID Test": {
-			CharacterService:      &MockCharacterService{},
-			IsValidTesting:        true,
-			IsValidAuthentication: true,
-			ExpectedStatusCode:    http.StatusBadRequest,
-			Args: map[string]interface{}{
-				"ID": "abc",
-			},
+			service:        &MockCharacterService{},
+			authenticated:  true,
+			expectedStatus: http.StatusBadRequest,
+			id:             "abc",
 		},
 		"Character Service Error Test": {
-			CharacterService:      &MockCharacterServiceWithErrors{},
-			IsValidTesting:        false,
-			IsValidAuthentication: true,
-			ExpectedStatusCode:    http.StatusBadRequest,
-			Args: map[string]interface{}{
-				"ID": primitive.NewObjectID().Hex(),
-			},
+			service:        &MockCharacterServiceWithErrors{},
+			authenticated:  true,
+			expectedStatus: http.StatusInternalServerError,
+			id:             validID,
 		},
 	}
-
-	for testName, testCase := range testCases {
-		t.Run(testName, func(t *testing.T) {
-			characterHandler := NewCharacterHandler(testCase.CharacterService)
-
-			router := gin.Default()
-			router.DELETE("/character/:id", characterHandler.DeleteCharacter)
-
-			endpoint := fmt.Sprintf("/character/%v", testCase.Args["ID"])
-			req := httptest.NewRequest("DELETE", endpoint, http.NoBody)
-			tokenString, err := helper.GenerateJWT(primitive.NewObjectID().Hex())
-			assert.Nil(t, err)
-
-			if testCase.IsValidAuthentication {
-				req.Header.Set("Authorization", fmt.Sprintf("Bearer %v", tokenString))
-			} else {
-				req.Header.Set("Authorization", "invalid token")
-			}
-			httpRecorder := httptest.NewRecorder()
-			router.ServeHTTP(httpRecorder, req)
-
-			assert.Equal(t, testCase.ExpectedStatusCode, httpRecorder.Code)
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			h := NewCharacterHandler(tc.service)
+			router := gin.New()
+			router.DELETE("/character/:id", auth.RequireUser(testTokens), h.DeleteCharacter)
+			target := fmt.Sprintf("/character/%s", tc.id)
+			assert.Equal(t, tc.expectedStatus, perform(t, router, http.MethodDelete, target, nil, tc.authenticated).Code)
 		})
 	}
+}
+
+func perform(t *testing.T, router *gin.Engine, method, target string, body any, authenticated bool) *httptest.ResponseRecorder {
+	t.Helper()
+	var reader *bytes.Reader
+	if body != nil {
+		payload, err := json.Marshal(body)
+		assert.NoError(t, err)
+		reader = bytes.NewReader(payload)
+	} else {
+		reader = bytes.NewReader(nil)
+	}
+
+	req := httptest.NewRequest(method, target, reader)
+	req.Header.Set("Content-Type", "application/json")
+	if authenticated {
+		token, err := testTokens.Generate(bson.NewObjectID().Hex())
+		assert.NoError(t, err)
+		req.Header.Set("Authorization", "Bearer "+token)
+	} else {
+		req.Header.Set("Authorization", "invalid token")
+	}
+
+	recorder := httptest.NewRecorder()
+	router.ServeHTTP(recorder, req)
+	return recorder
 }

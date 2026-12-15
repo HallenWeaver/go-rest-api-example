@@ -1,10 +1,10 @@
 package handler
 
 import (
-	"alexandre/gorest/app/model"
-	"alexandre/gorest/app/service"
 	"net/http"
 
+	"github.com/HallenWeaver/go-rest-api-example/app/model"
+	"github.com/HallenWeaver/go-rest-api-example/app/service"
 	"github.com/gin-gonic/gin"
 )
 
@@ -13,24 +13,21 @@ type UserHandler struct {
 }
 
 func NewUserHandler(userService service.IUserService) *UserHandler {
-	return &UserHandler{
-		UserService: userService,
-	}
+	return &UserHandler{UserService: userService}
 }
 
 func (h *UserHandler) CreateStandardUser(c *gin.Context) {
 	var newUser model.User
-
-	if err := c.BindJSON(&newUser); err != nil {
+	if err := c.ShouldBindJSON(&newUser); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
 
-	storedUser, err := h.UserService.CreateUser(c, newUser, model.Standard)
-
+	storedUser, err := h.UserService.CreateUser(c.Request.Context(), newUser, model.Standard)
 	if err != nil {
-		c.JSON(http.StatusUnprocessableEntity, gin.H{"error": err.Error()})
-	} else {
-		c.IndentedJSON(http.StatusCreated, storedUser)
+		writeServiceError(c, err)
+		return
 	}
+	storedUser.Password = ""
+	c.JSON(http.StatusCreated, storedUser)
 }

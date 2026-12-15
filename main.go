@@ -1,58 +1,100 @@
 package main
 
 import (
-	"alexandre/gorest/app/routes"
 	"context"
+	"errors"
 	"fmt"
-	"log"
+	"log/slog"
+	"net/http"
 	"os"
+	"os/signal"
+	"syscall"
 	"time"
 
+	"github.com/HallenWeaver/go-rest-api-example/app/auth"
+	"github.com/HallenWeaver/go-rest-api-example/app/config"
+	"github.com/HallenWeaver/go-rest-api-example/app/routes"
 	"github.com/gin-gonic/gin"
-	"go.mongodb.org/mongo-driver/mongo"
-	"go.mongodb.org/mongo-driver/mongo/options"
-	"go.mongodb.org/mongo-driver/mongo/readpref"
+	"go.mongodb.org/mongo-driver/v2/mongo"
+	"go.mongodb.org/mongo-driver/v2/mongo/options"
+	"go.mongodb.org/mongo-driver/v2/mongo/readpref"
 )
 
 func main() {
-	// Initializing MongoDB connection
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stdout, nil)))
+	if err := run(); err != nil {
+		slog.Error("exiting", "error", err)
+		os.Exit(1)
+	}
+}
 
-	mongoClient, err := mongo.Connect(ctx, options.Client().ApplyURI(os.Getenv("MONGODB_URI")))
+func run() error {
+	cfg, err := config.Load()
+	if err != nil {
+		return err
+	}
+	tokens, err := auth.NewService(cfg.JWTSecret)
+	if err != nil {
+		return err
+	}
 
+	client, err := mongo.Connect(options.Client().ApplyURI(cfg.MongoURI))
+	if err != nil {
+		return fmt.Errorf("connect mongodb: %w", err)
+	}
 	defer func() {
-		cancel()
-		if err := mongoClient.Disconnect(ctx); err != nil {
-			log.Fatalf("MongoDB disconnect error : %v", err)
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if err := client.Disconnect(ctx); err != nil {
+			slog.Error("disconnect mongodb", "error", err)
 		}
 	}()
 
+	pingCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	err = client.Ping(pingCtx, readpref.Primary())
+	cancel()
 	if err != nil {
-		log.Fatalf("Connection Error :%v", err)
-		return
+		return fmt.Errorf("ping mongodb: %w", err)
+	}
+	slog.Info("connected to mongodb")
+
+	router := gin.New()
+	router.Use(gin.Logger(), gin.Recovery())
+	if err := router.SetTrustedProxies(nil); err != nil {
+		return fmt.Errorf("trusted proxies: %w", err)
+	}
+	if err := routes.InitializeRoutes(router, client, tokens); err != nil {
+		return err
 	}
 
-	err = mongoClient.Ping(ctx, readpref.Primary())
-	if err != nil {
-		log.Fatalf("Ping MongoDB Error :%v", err)
-		return
-	}
-	fmt.Println("Ping Success")
-
-	// Initializing Routes
-	router := gin.Default()
-	routes.InitializeRoutes(router, mongoClient)
-
-	// Finishing Startup Configuration
-	defaultPort := "8080"
-	port := os.Getenv("PORT")
-	if port == "" {
-		port = defaultPort
+	srv := &http.Server{
+		Addr:              ":" + cfg.Port,
+		Handler:           router,
+		ReadHeaderTimeout: 5 * time.Second,
 	}
 
-	// Start server
-	log.Printf("Starting server on port %s\n", port)
-	if err := router.Run(fmt.Sprintf(":%s", port)); err != nil {
-		log.Fatalf("Failed to start server: %v", err)
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+
+	errCh := make(chan error, 1)
+	go func() {
+		slog.Info("listening", "addr", srv.Addr)
+		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			errCh <- err
+		}
+	}()
+
+	select {
+	case <-ctx.Done():
+		slog.Info("shutdown requested")
+	case err := <-errCh:
+		return fmt.Errorf("serve: %w", err)
 	}
+
+	shutdownCtx, cancelShutdown := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancelShutdown()
+	if err := srv.Shutdown(shutdownCtx); err != nil {
+		return fmt.Errorf("shutdown: %w", err)
+	}
+	return nil
 }

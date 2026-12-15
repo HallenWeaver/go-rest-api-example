@@ -1,63 +1,110 @@
 # Go REST API Example
 
-Golang project which implements a simple API that performs basic CRUD operations on a database, which models data for fictional characters.
-Current implementation uses the Gin framework and the mongo driver libraries.
+A small Go API for fictional characters. It uses Gin, the MongoDB Go driver, and JWT bearer tokens, with a handler, service, and repository split.
 
-## Installation
+## Requirements
 
-Make sure you have docker installed on your machine!
+- Go 1.26
+- Docker, if you want the compose stack
 
-Run the following command on the application's root folder:
+## Run with Docker
 
-``` bash
-docker compose up -d
+From the repository root:
+
+```bash
+docker compose up -d --build
 ```
 
-This should initialize an instance of the application running on the 8080 port of your machine. Also, a mongo express endpoint is available at the 8081 port for quick and easy access to the databases via your browser.
+The API listens on port 8080. Mongo Express is on port 8081. The compose file uses local-only credentials (`admin` / `pass`, and a development JWT secret). Change those before using this anywhere other than your machine.
 
-**Note:** If making any updates to the code, make sure to stop the containers, kill the dangling ones and run the build command:
+Stop the stack with `docker compose down`.
 
-``` bash
-docker compose down && docker image prune -y && docker compose build
+To run the API on the host instead, point it at a reachable MongoDB:
+
+```bash
+export MONGODB_URI='mongodb://admin:pass@localhost:27017/?authSource=admin'
+export JWT_SECRET='local-dev-jwt-secret-change-me'
+export PORT=8080
+go run .
 ```
 
-## Version History
+`JWT_SECRET` must be at least 16 characters. The process shuts down on SIGINT or SIGTERM.
+
+## API
+
+| Method | Path | Auth | Purpose |
+| --- | --- | --- | --- |
+| GET | `/health` | no | Process is up |
+| GET | `/ready` | no | MongoDB is reachable |
+| POST | `/user` | no | Register a standard user |
+| POST | `/authenticate` | no | Exchange username and password for a JWT |
+| GET | `/character` | bearer | List the caller's characters (`limit` query, 1–100, default 10) |
+| GET | `/character/:id` | bearer | Fetch one character |
+| POST | `/character` | bearer | Create a character |
+| PUT | `/character/:id` | bearer | Update a character |
+| DELETE | `/character/:id` | bearer | Delete a character |
+
+Send `Authorization: Bearer <token>` on character routes. Passwords are stored as bcrypt hashes and are not returned after registration. A wrong login returns 401. Unknown character ids that belong to someone else, or that do not exist, return 404.
+
+## Tests
+
+```bash
+go test ./...
+```
+
+GitHub Actions runs the same command on push and pull request. The unit tests do not need MongoDB.
+
+## Version history
+
+### Version 0.7.0
+
+* Go 1.26, Gin 1.12, and MongoDB Go Driver 2
+* Removed the abandoned `dgrijalva/jwt-go` module, plus unused SQLite and Viper dependencies
+* Module path is now `github.com/HallenWeaver/go-rest-api-example`
+* Graceful shutdown, structured logging, and a separate readiness check
+* Repository errors are returned instead of calling `log.Fatal`
+* Login failures, missing records, and duplicate users map to 401, 404, and 409
+* Multi-stage image runs as a non-root user; Compose pins MongoDB 8 and persists data
+* Removed the checked-in `gorest` binary
 
 ### Version 0.6.0
+
 * Added proper interfacing to ensure decoupling
-* Added unit testing!
+* Added unit testing
 
 ### Version 0.5.0
-* Added JWT Token based login capabilities and cleaned up some classes
+
+* Added JWT token based login capabilities and cleaned up some classes
 
 ### Version 0.4.1
-* Added first version of an Insomnia Collection with all current endpoints for quick testing.
+
+* Added first version of an Insomnia collection with all current endpoints for quick testing
 
 ### Version 0.4.0
-* Switched SQLite solution for a containerized MongoDB instance running on Docker.
-    * This should be updated in the future to include a remote instance with proper logging in.
-* Dockerized the actual application itself
-* Added a mongo-express endpoint to visualize the database, eliminating the need for solutions such as Compass if one desires so.
+
+* Switched SQLite solution for a containerized MongoDB instance running on Docker
+* Dockerized the application
+* Added a Mongo Express endpoint to visualize the database
 
 ### Version 0.3.0
-* Implemented a simple version of the Controller/Service/Repository pattern, in order to comply with _Separation of Concerns_.
+
+* Implemented a simple version of the controller/service/repository pattern
 
 ### Version 0.2.0
-* Switched in-memory array for temporary SQLite solution.
+
+* Switched in-memory array for a temporary SQLite solution
 
 ### Version 0.1.1
-* Added POST, PUT and DELETE verbs to character creation API.
-* Updated character model to reflect future addition of login verification.
+
+* Added POST, PUT and DELETE verbs to the character API
 
 ### Version 0.1.0
-* First version of the API.
-* Requests work with an in-memory array serving as the database.
 
-## Future Plans 
+* First version of the API, backed by an in-memory array
 
-* Create integration with a remote MongoDB database;
-* Deploy API;
-* Add rate limiting capabilities;
-* Expand character model capabilities (e.g. add links to images)
-* Create CI/CD flow and add secret environment variables in production environment
-* Fully flesh out admin role
+## Still open
+
+* Deploy the API
+* Add rate limiting
+* Expand the character model
+* Flesh out the admin role

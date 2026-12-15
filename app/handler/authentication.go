@@ -1,46 +1,42 @@
 package handler
 
 import (
-	"alexandre/gorest/app/helper"
-	"alexandre/gorest/app/model"
-	"alexandre/gorest/app/service"
-	"fmt"
 	"net/http"
 
+	"github.com/HallenWeaver/go-rest-api-example/app/auth"
+	"github.com/HallenWeaver/go-rest-api-example/app/model"
+	"github.com/HallenWeaver/go-rest-api-example/app/service"
 	"github.com/gin-gonic/gin"
 )
 
 type AuthenticationHandler struct {
 	UserService service.IUserService
+	Tokens      *auth.Service
 }
 
-func NewAuthenticationHandler(userService service.IUserService) *AuthenticationHandler {
+func NewAuthenticationHandler(userService service.IUserService, tokens *auth.Service) *AuthenticationHandler {
 	return &AuthenticationHandler{
 		UserService: userService,
+		Tokens:      tokens,
 	}
 }
 
 func (h *AuthenticationHandler) LoginUser(c *gin.Context) {
 	var loginUser model.TokenRequest
-
-	if err := c.BindJSON(&loginUser); err != nil {
-		errormsg := fmt.Sprintf("Unable to process request payload; error: %+v", err.Error())
-		c.JSON(http.StatusUnauthorized, gin.H{"error": errormsg})
+	if err := c.ShouldBindJSON(&loginUser); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid login payload"})
 		return
 	}
 
-	user, err := h.UserService.LoginUser(c, loginUser)
+	user, err := h.UserService.LoginUser(c.Request.Context(), loginUser)
 	if err != nil {
-		errormsg := fmt.Sprintf("Unable to find user with given credentials; error: %+v", err.Error())
-		c.JSON(http.StatusInternalServerError, gin.H{"error": errormsg})
+		writeServiceError(c, err)
 		return
 	}
 
-	tokenString, err := helper.GenerateJWT(user.ID.Hex())
+	tokenString, err := h.Tokens.Generate(user.ID.Hex())
 	if err != nil {
-		errormsg := fmt.Sprintf("Unable to generate token for user; error: %+v", err.Error())
-		c.JSON(http.StatusInternalServerError, gin.H{"error": errormsg})
-		c.Abort()
+		writeServiceError(c, err)
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"token": tokenString})

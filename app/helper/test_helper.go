@@ -9,22 +9,13 @@ import (
 
 var ErrorMessageTesting = fmt.Errorf("test error")
 
-func AssertValidityCondition(t *testing.T, result interface{}, err error, isValidTesting bool) {
+func AssertValidityCondition(t *testing.T, result any, err error, isValidTesting bool) {
+	t.Helper()
 	if isValidTesting {
 		assert.NotNil(t, result)
-		assert.Nil(t, err)
-	} else {
-		assert.Nil(t, result)
-		assert.NotNil(t, err.Error())
+		assert.NoError(t, err)
+		return
 	}
-}
-
-func AssertValidityConditionBoolean(t *testing.T, result bool, err error, isValidTesting bool) {
-	if isValidTesting {
-		assert.True(t, result)
-		assert.Nil(t, err)
-	} else {
-		assert.False(t, result)
-		assert.NotNil(t, err.Error())
-	}
+	assert.Nil(t, result)
+	assert.Error(t, err)
 }
