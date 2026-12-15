@@ -8,4 +8,5 @@ var (
 	ErrConflict           = errors.New("already exists")
 	ErrInvalidCredentials = errors.New("invalid credentials")
 	ErrInvalidInput       = errors.New("invalid input")
+	ErrForbidden          = errors.New("forbidden")
 )

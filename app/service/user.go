@@ -4,12 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/mail"
 	"unicode/utf8"
 
 	"github.com/HallenWeaver/go-rest-api-example/app/apperr"
 	"github.com/HallenWeaver/go-rest-api-example/app/model"
 	"github.com/HallenWeaver/go-rest-api-example/app/repository"
+	"go.mongodb.org/mongo-driver/v2/bson"
 	"golang.org/x/crypto/bcrypt"
 )
 
@@ -25,6 +27,9 @@ type IUserService interface {
 	CreateUser(ctx context.Context, newUser model.User, role model.UserRole) (*model.User, error)
 	LoginUser(ctx context.Context, loginUser model.TokenRequest) (*model.User, error)
 	ConfirmActive(ctx context.Context, userID string) error
+	EnsureAdmin(ctx context.Context, username, password, email string) error
+	ListAccounts(ctx context.Context) ([]model.Account, error)
+	SetActive(ctx context.Context, actorID, targetID string, active bool) (model.Account, error)
 }
 
 type UserService struct {
@@ -94,6 +99,72 @@ func (us *UserService) ConfirmActive(ctx context.Context, userID string) error {
 		return apperr.ErrInvalidCredentials
 	}
 	return nil
+}
+
+func (us *UserService) EnsureAdmin(ctx context.Context, username, password, email string) error {
+	candidate := model.User{Username: username, Password: password, Email: email}
+	if err := validateNewUser(candidate); err != nil {
+		return err
+	}
+
+	existing, err := us.UserRepository.FindByUsername(ctx, username)
+	if errors.Is(err, apperr.ErrNotFound) {
+		if _, err := us.CreateUser(ctx, candidate, model.Admin); err != nil {
+			return err
+		}
+		slog.Info("admin user created", "username", username)
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if existing.Role == model.Admin {
+		return nil
+	}
+	if err := us.UserRepository.SetRole(ctx, existing.ID.Hex(), model.Admin); err != nil {
+		return err
+	}
+	slog.Info("admin user promoted", "username", username)
+	return nil
+}
+
+func (us *UserService) ListAccounts(ctx context.Context) ([]model.Account, error) {
+	users, err := us.UserRepository.ListUsers(ctx)
+	if err != nil {
+		return nil, err
+	}
+	accounts := make([]model.Account, 0, len(users))
+	for _, user := range users {
+		accounts = append(accounts, accountFrom(user))
+	}
+	return accounts, nil
+}
+
+func (us *UserService) SetActive(ctx context.Context, actorID, targetID string, active bool) (model.Account, error) {
+	if actorID == "" || targetID == "" {
+		return model.Account{}, fmt.Errorf("%w: id is required", apperr.ErrInvalidInput)
+	}
+	if actorID == targetID {
+		return model.Account{}, apperr.ErrForbidden
+	}
+	if _, err := bson.ObjectIDFromHex(targetID); err != nil {
+		return model.Account{}, fmt.Errorf("%w: id", apperr.ErrInvalidInput)
+	}
+	user, err := us.UserRepository.SetActive(ctx, targetID, active)
+	if err != nil {
+		return model.Account{}, err
+	}
+	return accountFrom(user), nil
+}
+
+func accountFrom(user *model.User) model.Account {
+	return model.Account{
+		ID:       user.ID,
+		Username: user.Username,
+		Email:    user.Email,
+		Role:     user.Role,
+		IsActive: user.IsActive,
+	}
 }
 
 func validateNewUser(user model.User) error {

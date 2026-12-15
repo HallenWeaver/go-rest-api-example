@@ -43,6 +43,18 @@ func (mus *MockUserService) ConfirmActive(ctx context.Context, userID string) er
 	return nil
 }
 
+func (mus *MockUserService) EnsureAdmin(ctx context.Context, username, password, email string) error {
+	return nil
+}
+
+func (mus *MockUserService) ListAccounts(ctx context.Context) ([]model.Account, error) {
+	return []model.Account{}, nil
+}
+
+func (mus *MockUserService) SetActive(ctx context.Context, actorID, targetID string, active bool) (model.Account, error) {
+	return model.Account{}, nil
+}
+
 func (muswe *MockUserServiceWithErrors) CreateUser(ctx context.Context, newUser model.User, role model.UserRole) (*model.User, error) {
 	return nil, helper.ErrorMessageTesting
 }
@@ -53,6 +65,18 @@ func (muswe *MockUserServiceWithErrors) LoginUser(ctx context.Context, loginUser
 
 func (muswe *MockUserServiceWithErrors) ConfirmActive(ctx context.Context, userID string) error {
 	return helper.ErrorMessageTesting
+}
+
+func (muswe *MockUserServiceWithErrors) EnsureAdmin(ctx context.Context, username, password, email string) error {
+	return helper.ErrorMessageTesting
+}
+
+func (muswe *MockUserServiceWithErrors) ListAccounts(ctx context.Context) ([]model.Account, error) {
+	return nil, helper.ErrorMessageTesting
+}
+
+func (muswe *MockUserServiceWithErrors) SetActive(ctx context.Context, actorID, targetID string, active bool) (model.Account, error) {
+	return model.Account{}, helper.ErrorMessageTesting
 }
 
 type MockUserTestCaseWrapper struct {
