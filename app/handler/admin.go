@@ -2,6 +2,8 @@ package handler
 
 import (
 	"encoding/json"
+	"errors"
+	"io"
 	"net/http"
 
 	"github.com/HallenWeaver/go-rest-api-example/app/auth"
@@ -54,7 +56,12 @@ func bindActiveFlag(c *gin.Context) (bool, bool) {
 	}
 	decoder := json.NewDecoder(c.Request.Body)
 	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&body); err != nil || body.IsActive == nil || decoder.More() {
+	if err := decoder.Decode(&body); err != nil || body.IsActive == nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "isactive is required"})
+		return false, false
+	}
+	var trailing struct{}
+	if err := decoder.Decode(&trailing); !errors.Is(err, io.EOF) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "isactive is required"})
 		return false, false
 	}

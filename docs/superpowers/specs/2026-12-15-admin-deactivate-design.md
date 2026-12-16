@@ -17,9 +17,9 @@ Public registration stays `POST /user` and still creates a Standard user. Nothin
 - Validate the username, password, and email with the same rules as registration.
 - Look up the username.
 - Missing: create an active user with role Admin and that email. A duplicate email aborts startup with the existing conflict error.
-- Present and not Admin: set role to Admin and write nothing else. Password, email, and `isactive` stay as they are. The configured email is not applied on promote.
+- Present and not Admin: startup fails and the account is not changed. Promoting that username requires an explicit change in the database.
 - Already Admin: no write.
-- Log the username when a user is created or promoted. Never log the password.
+- Log the username when a user is created. Never log the password.
 
 Compose sets the three variables to local-only values, next to the existing development JWT secret: `local-admin`, `local-admin-password`, and `local-admin@localhost`. The README lists them with the other local credentials and adds the two routes to the API table.
 
@@ -66,7 +66,7 @@ The handler rejects a body with any field other than `isactive`, a missing `isac
 Service:
 
 - Create the admin when the username is missing, storing the configured email.
-- Promote an existing user and leave password, email, and `isactive` unchanged.
+- Refuse an existing non-admin username and leave password, email, role, and `isactive` unchanged.
 - Do not write when that user is already Admin.
 - `SetActive` updates another user, rejects the caller's own id, and returns not found for a missing id.
 - The list copy has no password.

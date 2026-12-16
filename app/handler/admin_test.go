@@ -196,3 +196,22 @@ func TestAdminPatchRejectsAnUnknownField(t *testing.T) {
 	assert.Equal(t, http.StatusBadRequest, rec.Code)
 	assert.Zero(t, svc.setCalls)
 }
+
+func TestAdminPatchRejectsTrailingJSON(t *testing.T) {
+	svc := &adminService{role: model.Admin}
+	router := gin.New()
+	handler := NewAdminHandler(svc)
+	router.PATCH("/admin/user/:id", auth.RequireUser(testTokens, svc), auth.RequireAdmin(), handler.SetActive)
+
+	token, err := testTokens.Generate(bson.NewObjectID().Hex())
+	require.NoError(t, err)
+	for _, body := range []string{
+		`{"isactive":false}{"role":"Admin"}`,
+		`{"isactive":false} trailing`,
+	} {
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, adminRequest(http.MethodPatch, "/admin/user/"+bson.NewObjectID().Hex(), token, body))
+		assert.Equal(t, http.StatusBadRequest, rec.Code)
+	}
+	assert.Zero(t, svc.setCalls)
+}

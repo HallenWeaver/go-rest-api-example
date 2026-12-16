@@ -18,7 +18,6 @@ type IUserRepository interface {
 	FindByID(ctx context.Context, userID string) (*model.User, error)
 	ListUsers(ctx context.Context) ([]*model.User, error)
 	SetActive(ctx context.Context, userID string, active bool) (*model.User, error)
-	SetRole(ctx context.Context, userID string, role model.UserRole) error
 }
 
 type UserRepository struct {
@@ -114,23 +113,4 @@ func (ur *UserRepository) SetActive(ctx context.Context, userID string, active b
 		return nil, err
 	}
 	return &user, nil
-}
-
-func (ur *UserRepository) SetRole(ctx context.Context, userID string, role model.UserRole) error {
-	id, err := bson.ObjectIDFromHex(userID)
-	if err != nil {
-		return fmt.Errorf("%w: id", apperr.ErrInvalidInput)
-	}
-	result, err := ur.userCollection.UpdateOne(
-		ctx,
-		bson.D{{Key: "_id", Value: id}},
-		bson.D{{Key: "$set", Value: bson.D{{Key: "role", Value: role}}}},
-	)
-	if err != nil {
-		return err
-	}
-	if result.MatchedCount == 0 {
-		return apperr.ErrNotFound
-	}
-	return nil
 }

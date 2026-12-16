@@ -15,7 +15,7 @@ From the repository root:
 docker compose up -d --build
 ```
 
-The API listens on port 8080. Mongo Express is on port 8081. The compose file uses local-only credentials (`admin` / `pass`, and a development JWT secret). Change those before using this anywhere other than your machine.
+The API listens on 127.0.0.1 port 8080. Mongo Express is on 127.0.0.1 port 8081. The compose file uses local-only credentials (`admin` / `pass`, and a development JWT secret). Change those before using this anywhere other than your machine.
 
 The compose file also creates a local admin account: `local-admin` / `local-admin-password`, email `local-admin@localhost`. Leave `ADMIN_USERNAME`, `ADMIN_PASSWORD`, and `ADMIN_EMAIL` all unset to start without that account. Setting only some of them stops the process.
 

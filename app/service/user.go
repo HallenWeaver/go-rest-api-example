@@ -127,13 +127,9 @@ func (us *UserService) EnsureAdmin(ctx context.Context, username, password, emai
 	if err != nil {
 		return err
 	}
-	if existing.Role == model.Admin {
-		return nil
+	if existing.Role != model.Admin {
+		return fmt.Errorf("username %q belongs to an existing non-admin account", username)
 	}
-	if err := us.UserRepository.SetRole(ctx, existing.ID.Hex(), model.Admin); err != nil {
-		return err
-	}
-	slog.Info("admin user promoted", "username", username)
 	return nil
 }
 
