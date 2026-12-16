@@ -16,6 +16,8 @@ type IUserRepository interface {
 	CreateUser(ctx context.Context, newUser model.User, role model.UserRole) (*model.User, error)
 	FindByUsername(ctx context.Context, username string) (*model.User, error)
 	FindByID(ctx context.Context, userID string) (*model.User, error)
+	ListUsers(ctx context.Context) ([]*model.User, error)
+	SetActive(ctx context.Context, userID string, active bool) (*model.User, error)
 }
 
 type UserRepository struct {
@@ -76,4 +78,39 @@ func (ur *UserRepository) findOne(ctx context.Context, filter bson.D) (*model.Us
 		return nil, err
 	}
 	return user, nil
+}
+
+func (ur *UserRepository) ListUsers(ctx context.Context) ([]*model.User, error) {
+	cursor, err := ur.userCollection.Find(ctx, bson.D{}, options.Find().SetSort(bson.D{{Key: "_id", Value: 1}}))
+	if err != nil {
+		return nil, err
+	}
+	defer cursor.Close(ctx)
+
+	users := []*model.User{}
+	if err := cursor.All(ctx, &users); err != nil {
+		return nil, err
+	}
+	return users, nil
+}
+
+func (ur *UserRepository) SetActive(ctx context.Context, userID string, active bool) (*model.User, error) {
+	id, err := bson.ObjectIDFromHex(userID)
+	if err != nil {
+		return nil, fmt.Errorf("%w: id", apperr.ErrInvalidInput)
+	}
+	var user model.User
+	err = ur.userCollection.FindOneAndUpdate(
+		ctx,
+		bson.D{{Key: "_id", Value: id}},
+		bson.D{{Key: "$set", Value: bson.D{{Key: "isactive", Value: active}}}},
+		options.FindOneAndUpdate().SetReturnDocument(options.After),
+	).Decode(&user)
+	if errors.Is(err, mongo.ErrNoDocuments) {
+		return nil, apperr.ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &user, nil
 }

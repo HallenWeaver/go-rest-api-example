@@ -17,7 +17,7 @@ import (
 
 // ActiveChecker confirms the user id in a token still maps to an active account.
 type ActiveChecker interface {
-	ConfirmActive(ctx context.Context, userID string) error
+	ConfirmActive(ctx context.Context, userID string) (model.UserRole, error)
 }
 
 const (
@@ -25,6 +25,7 @@ const (
 	tokenTTL        = time.Hour
 	issuer          = "go-rest-api-example"
 	userIDKey       = "authUserID"
+	roleKey         = "authUserRole"
 )
 
 // Service signs and validates JWTs with a shared HMAC secret.
@@ -92,7 +93,8 @@ func RequireUser(tokens *Service, users ActiveChecker) gin.HandlerFunc {
 			c.AbortWithStatusJSON(401, gin.H{"error": "unauthorized"})
 			return
 		}
-		if err := users.ConfirmActive(c.Request.Context(), userID); err != nil {
+		role, err := users.ConfirmActive(c.Request.Context(), userID)
+		if err != nil {
 			if errors.Is(err, apperr.ErrInvalidCredentials) {
 				c.AbortWithStatusJSON(401, gin.H{"error": "unauthorized"})
 				return
@@ -102,6 +104,7 @@ func RequireUser(tokens *Service, users ActiveChecker) gin.HandlerFunc {
 			return
 		}
 		c.Set(userIDKey, userID)
+		c.Set(roleKey, role)
 		c.Next()
 	}
 }
@@ -117,4 +120,30 @@ func CurrentUserID(c *gin.Context) (string, bool) {
 		return "", false
 	}
 	return userID, true
+}
+
+// CurrentRole returns the role stored by RequireUser.
+func CurrentRole(c *gin.Context) (model.UserRole, bool) {
+	value, ok := c.Get(roleKey)
+	if !ok {
+		return "", false
+	}
+	role, ok := value.(model.UserRole)
+	if !ok || role == "" {
+		return "", false
+	}
+	return role, true
+}
+
+// RequireAdmin rejects a request whose stored role is not Admin.
+// RequireUser must already have run.
+func RequireAdmin() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		role, ok := CurrentRole(c)
+		if !ok || role != model.Admin {
+			c.AbortWithStatusJSON(403, gin.H{"error": "forbidden"})
+			return
+		}
+		c.Next()
+	}
 }

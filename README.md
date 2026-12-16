@@ -15,7 +15,9 @@ From the repository root:
 docker compose up -d --build
 ```
 
-The API listens on port 8080. Mongo Express is on port 8081. The compose file uses local-only credentials (`admin` / `pass`, and a development JWT secret). Change those before using this anywhere other than your machine.
+The API listens on 127.0.0.1 port 8080. Mongo Express is on 127.0.0.1 port 8081. The compose file uses local-only credentials (`admin` / `pass`, and a development JWT secret). Change those before using this anywhere other than your machine.
+
+The compose file also creates a local admin account: `local-admin` / `local-admin-password`, email `local-admin@localhost`. Leave `ADMIN_USERNAME`, `ADMIN_PASSWORD`, and `ADMIN_EMAIL` all unset to start without that account. Setting only some of them stops the process.
 
 Stop the stack with `docker compose down`.
 
@@ -24,6 +26,9 @@ To run the API on the host instead, point it at a reachable MongoDB:
 ```bash
 export MONGODB_URI='mongodb://admin:pass@localhost:27017/?authSource=admin'
 export JWT_SECRET='local-dev-jwt-secret-change-me'
+export ADMIN_USERNAME='local-admin'
+export ADMIN_PASSWORD='local-admin-password'
+export ADMIN_EMAIL='local-admin@localhost'
 export PORT=8080
 go run .
 ```
@@ -38,6 +43,8 @@ go run .
 | GET | `/ready` | no | MongoDB is reachable |
 | POST | `/user` | no | Register a standard user |
 | POST | `/authenticate` | no | Exchange username and password for a JWT |
+| GET | `/admin/user` | admin bearer | List accounts without passwords |
+| PATCH | `/admin/user/:id` | admin bearer | Set `isactive` on another account |
 | GET | `/character` | bearer | List the caller's characters (`limit` 1–100, default 10, optional `after` cursor). The body is `{characters, next}` |
 | GET | `/character/:id` | bearer | Fetch one character |
 | POST | `/character` | bearer | Create a character |

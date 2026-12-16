@@ -17,3 +17,17 @@ const (
 	Standard UserRole = "Standard"
 	Admin    UserRole = "Admin"
 )
+
+// Account is a user as the API returns it. It has no password field.
+type Account struct {
+	ID       bson.ObjectID `json:"id"`
+	Username string        `json:"username"`
+	Email    string        `json:"email"`
+	Role     UserRole      `json:"role"`
+	IsActive bool          `json:"isactive"`
+}
+
+// AccountList is the admin user collection.
+type AccountList struct {
+	Users []Account `json:"users"`
+}
