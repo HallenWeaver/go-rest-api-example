@@ -15,6 +15,14 @@ import (
 	"golang.org/x/crypto/bcrypt"
 )
 
+// compareHash is replaced in tests to observe password checks.
+var compareHash = bcrypt.CompareHashAndPassword
+
+// dummyPasswordHash is a cost-12 bcrypt hash of a fixed string. Unknown
+// usernames are compared against it so the first such login does not also
+// generate a hash. The cost lives in the hash prefix.
+const dummyPasswordHash = "$2a$12$oxLBWyPjwgEJ8EEl/tfOm.1qRHHR2mypFCClxN1fUhfI.jZtc75vC"
+
 const (
 	minPasswordLength = 8
 	maxPasswordLength = 72
@@ -69,12 +77,13 @@ func (us *UserService) CreateUser(ctx context.Context, newUser model.User, role 
 func (us *UserService) LoginUser(ctx context.Context, loginUser model.TokenRequest) (*model.User, error) {
 	user, err := us.UserRepository.FindByUsername(ctx, loginUser.Username)
 	if errors.Is(err, apperr.ErrNotFound) {
+		_ = compareHash([]byte(dummyPasswordHash), []byte(loginUser.Password))
 		return nil, apperr.ErrInvalidCredentials
 	}
 	if err != nil {
 		return nil, err
 	}
-	if err := bcrypt.CompareHashAndPassword([]byte(user.Password), []byte(loginUser.Password)); err != nil {
+	if err := compareHash([]byte(user.Password), []byte(loginUser.Password)); err != nil {
 		return nil, apperr.ErrInvalidCredentials
 	}
 	if !user.IsActive {

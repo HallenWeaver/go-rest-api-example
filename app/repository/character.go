@@ -14,7 +14,7 @@ import (
 )
 
 type ICharacterRepository interface {
-	FindAllByUser(ctx context.Context, ownerID string, count int64) ([]*model.Character, error)
+	FindAllByUser(ctx context.Context, ownerID string, after bson.ObjectID, count int64) ([]*model.Character, error)
 	FindByCharacterID(ctx context.Context, ownerID string, characterID bson.ObjectID) (*model.Character, error)
 	CreateCharacter(ctx context.Context, newCharacter model.Character) (*model.Character, error)
 	UpdateCharacter(ctx context.Context, newCharacter model.Character) error
@@ -29,6 +29,17 @@ func NewCharacterRepository(client *mongo.Client) *CharacterRepository {
 	return &CharacterRepository{
 		characterCollection: client.Database("charDB").Collection("characters"),
 	}
+}
+
+// EnsureIndexes builds the index used by the caller's character list.
+func (cr *CharacterRepository) EnsureIndexes(ctx context.Context) error {
+	_, err := cr.characterCollection.Indexes().CreateOne(ctx, mongo.IndexModel{
+		Keys: bson.D{{Key: "ownerid", Value: 1}, {Key: "_id", Value: 1}},
+	})
+	if err != nil {
+		return fmt.Errorf("create character indexes: %w", err)
+	}
+	return nil
 }
 
 // BackfillMissingAges sets age to 0 on characters saved before age was required.
@@ -49,11 +60,15 @@ func (cr *CharacterRepository) BackfillMissingAges(ctx context.Context) error {
 	return nil
 }
 
-func (cr *CharacterRepository) FindAllByUser(ctx context.Context, ownerID string, count int64) ([]*model.Character, error) {
+func (cr *CharacterRepository) FindAllByUser(ctx context.Context, ownerID string, after bson.ObjectID, count int64) ([]*model.Character, error) {
+	filter := bson.D{{Key: "ownerid", Value: ownerID}}
+	if !after.IsZero() {
+		filter = append(filter, bson.E{Key: "_id", Value: bson.D{{Key: "$gt", Value: after}}})
+	}
 	cursor, err := cr.characterCollection.Find(
 		ctx,
-		bson.D{{Key: "ownerid", Value: ownerID}},
-		options.Find().SetLimit(count),
+		filter,
+		options.Find().SetSort(bson.D{{Key: "_id", Value: 1}}).SetLimit(count),
 	)
 	if err != nil {
 		return nil, err

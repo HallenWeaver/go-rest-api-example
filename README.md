@@ -45,13 +45,13 @@ go run .
 | POST | `/authenticate` | no | Exchange username and password for a JWT |
 | GET | `/admin/user` | admin bearer | List accounts without passwords |
 | PATCH | `/admin/user/:id` | admin bearer | Set `isactive` on another account |
-| GET | `/character` | bearer | List the caller's characters (`limit` query, 1–100, default 10) |
+| GET | `/character` | bearer | List the caller's characters (`limit` 1–100, default 10, optional `after` cursor). The body is `{characters, next}` |
 | GET | `/character/:id` | bearer | Fetch one character |
 | POST | `/character` | bearer | Create a character |
 | PUT | `/character/:id` | bearer | Update a character |
 | DELETE | `/character/:id` | bearer | Delete a character |
 
-Send `Authorization: Bearer <token>` on character routes. Passwords are stored as bcrypt hashes and are not returned after registration. A wrong login returns 401. Unknown character ids that belong to someone else, or that do not exist, return 404.
+Send `Authorization: Bearer <token>` on character routes. Passwords are stored as bcrypt hashes and are not returned after registration. A wrong login returns 401. Unknown character ids that belong to someone else, or that do not exist, return 404. `GET /character` is sorted by id. Pass the previous response's `next` value as `after` to read the following page. Registration and login allow a burst of five requests, then ten per minute for each client.
 
 ## Tests
 

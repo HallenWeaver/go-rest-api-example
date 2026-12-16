@@ -13,12 +13,24 @@ import (
 
 	"github.com/HallenWeaver/go-rest-api-example/app/auth"
 	"github.com/HallenWeaver/go-rest-api-example/app/config"
+	"github.com/HallenWeaver/go-rest-api-example/app/middleware"
 	"github.com/HallenWeaver/go-rest-api-example/app/routes"
 	"github.com/gin-gonic/gin"
 	"go.mongodb.org/mongo-driver/v2/mongo"
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
 	"go.mongodb.org/mongo-driver/v2/mongo/readpref"
 )
+
+func newHTTPServer(addr string, handler http.Handler) *http.Server {
+	return &http.Server{
+		Addr:              addr,
+		Handler:           handler,
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       10 * time.Second,
+		WriteTimeout:      30 * time.Second,
+		IdleTimeout:       60 * time.Second,
+	}
+}
 
 func main() {
 	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stdout, nil)))
@@ -59,7 +71,7 @@ func run() error {
 	slog.Info("connected to mongodb")
 
 	router := gin.New()
-	router.Use(gin.Logger(), gin.Recovery())
+	router.Use(gin.Logger(), gin.Recovery(), middleware.LimitBody(middleware.MaxBodyBytes))
 	if err := router.SetTrustedProxies(nil); err != nil {
 		return fmt.Errorf("trusted proxies: %w", err)
 	}
@@ -67,11 +79,7 @@ func run() error {
 		return err
 	}
 
-	srv := &http.Server{
-		Addr:              ":" + cfg.Port,
-		Handler:           router,
-		ReadHeaderTimeout: 5 * time.Second,
-	}
+	srv := newHTTPServer(":"+cfg.Port, router)
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()

@@ -225,9 +225,18 @@ func TestLoginUserRejectsWrongPassword(t *testing.T) {
 }
 
 func TestLoginUserRejectsUnknownUsername(t *testing.T) {
+	calls := 0
+	original := compareHash
+	compareHash = func(hashedPassword, password []byte) error {
+		calls++
+		return original(hashedPassword, password)
+	}
+	t.Cleanup(func() { compareHash = original })
+
 	svc := NewUserService(&recordingUserRepository{})
 	_, err := svc.LoginUser(context.Background(), model.TokenRequest{Username: "missing", Password: "password1"})
 	assert.ErrorIs(t, err, apperr.ErrInvalidCredentials)
+	assert.Equal(t, 1, calls)
 }
 
 func TestLoginUserReturnsRepositoryFailure(t *testing.T) {

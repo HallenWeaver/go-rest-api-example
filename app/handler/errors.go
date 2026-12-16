@@ -9,6 +9,24 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
+// bindJSON reads the body. invalidMessage replaces the validator text when set.
+// A body past the server limit is 413.
+func bindJSON(c *gin.Context, dst any, invalidMessage string) bool {
+	if err := c.ShouldBindJSON(dst); err != nil {
+		var maxBytes *http.MaxBytesError
+		if errors.As(err, &maxBytes) {
+			c.JSON(http.StatusRequestEntityTooLarge, gin.H{"error": "request body is too large"})
+			return false
+		}
+		if invalidMessage == "" {
+			invalidMessage = err.Error()
+		}
+		c.JSON(http.StatusBadRequest, gin.H{"error": invalidMessage})
+		return false
+	}
+	return true
+}
+
 func writeServiceError(c *gin.Context, err error) {
 	switch {
 	case errors.Is(err, apperr.ErrNotFound):

@@ -7,6 +7,7 @@ import (
 	"github.com/HallenWeaver/go-rest-api-example/app/auth"
 	"github.com/HallenWeaver/go-rest-api-example/app/config"
 	"github.com/HallenWeaver/go-rest-api-example/app/handler"
+	"github.com/HallenWeaver/go-rest-api-example/app/middleware"
 	"github.com/HallenWeaver/go-rest-api-example/app/repository"
 	"github.com/HallenWeaver/go-rest-api-example/app/service"
 	"github.com/gin-gonic/gin"
@@ -31,6 +32,9 @@ func InitializeRoutes(router *gin.Engine, mongoClient *mongo.Client, tokens *aut
 	characterRepository := repository.NewCharacterRepository(mongoClient)
 	backfillCtx, cancelBackfill := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancelBackfill()
+	if err := characterRepository.EnsureIndexes(backfillCtx); err != nil {
+		return err
+	}
 	if err := characterRepository.BackfillMissingAges(backfillCtx); err != nil {
 		return err
 	}
@@ -38,14 +42,15 @@ func InitializeRoutes(router *gin.Engine, mongoClient *mongo.Client, tokens *aut
 	characterHandler := handler.NewCharacterHandler(characterService)
 	initializeCharacterRoutes(router, characterHandler, tokens, userService)
 
+	publicPosts := middleware.PublicPostLimiter()
 	userHandler := handler.NewUserHandler(userService)
-	initializeUserRoutes(router, userHandler)
+	initializeUserRoutes(router, userHandler, publicPosts)
 
 	adminHandler := handler.NewAdminHandler(userService)
 	initializeAdminRoutes(router, adminHandler, tokens, userService)
 
 	authenticationHandler := handler.NewAuthenticationHandler(userService, tokens)
-	initializeAuthenticationRoutes(router, authenticationHandler)
+	initializeAuthenticationRoutes(router, authenticationHandler, publicPosts)
 
 	healthHandler := handler.NewHealthHandler(mongoClient)
 	initializeHealthRoutes(router, healthHandler)
@@ -61,9 +66,9 @@ func initializeCharacterRoutes(router *gin.Engine, characterHandler *handler.Cha
 	character.DELETE("/:id", characterHandler.DeleteCharacter)
 }
 
-func initializeUserRoutes(router *gin.Engine, userHandler *handler.UserHandler) {
+func initializeUserRoutes(router *gin.Engine, userHandler *handler.UserHandler, publicPosts *middleware.IPLimiter) {
 	user := router.Group("/user")
-	user.POST("", userHandler.CreateStandardUser)
+	user.POST("", publicPosts.Handler(), userHandler.CreateStandardUser)
 }
 
 func initializeAdminRoutes(router *gin.Engine, adminHandler *handler.AdminHandler, tokens *auth.Service, users auth.ActiveChecker) {
@@ -72,9 +77,9 @@ func initializeAdminRoutes(router *gin.Engine, adminHandler *handler.AdminHandle
 	admin.PATCH("/:id", adminHandler.SetActive)
 }
 
-func initializeAuthenticationRoutes(router *gin.Engine, authenticationHandler *handler.AuthenticationHandler) {
+func initializeAuthenticationRoutes(router *gin.Engine, authenticationHandler *handler.AuthenticationHandler, publicPosts *middleware.IPLimiter) {
 	authenticate := router.Group("/authenticate")
-	authenticate.POST("", authenticationHandler.LoginUser)
+	authenticate.POST("", publicPosts.Handler(), authenticationHandler.LoginUser)
 }
 
 func initializeHealthRoutes(router *gin.Engine, healthHandler *handler.HealthHandler) {

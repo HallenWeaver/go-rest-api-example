@@ -11,7 +11,7 @@ import (
 )
 
 type ICharacterService interface {
-	GetCharacters(ctx context.Context, ownerID string, limit int64) ([]*model.Character, error)
+	GetCharacters(ctx context.Context, ownerID string, after bson.ObjectID, limit int64) (model.CharacterPage, error)
 	GetCharacter(ctx context.Context, ownerID string, characterID bson.ObjectID) (*model.Character, error)
 	CreateCharacter(ctx context.Context, newCharacter model.Character) (*model.Character, error)
 	UpdateCharacter(ctx context.Context, newCharacter model.Character) error
@@ -26,8 +26,22 @@ func NewCharacterService(characterRepository repository.ICharacterRepository) *C
 	return &CharacterService{CharacterRepository: characterRepository}
 }
 
-func (cs *CharacterService) GetCharacters(ctx context.Context, ownerID string, limit int64) ([]*model.Character, error) {
-	return cs.CharacterRepository.FindAllByUser(ctx, ownerID, limit)
+func (cs *CharacterService) GetCharacters(ctx context.Context, ownerID string, after bson.ObjectID, limit int64) (model.CharacterPage, error) {
+	// One extra record tells us whether another page exists without advertising
+	// a cursor when this page is exactly full.
+	characters, err := cs.CharacterRepository.FindAllByUser(ctx, ownerID, after, limit+1)
+	if err != nil {
+		return model.CharacterPage{}, err
+	}
+	if characters == nil {
+		characters = []*model.Character{}
+	}
+	page := model.CharacterPage{Characters: characters}
+	if limit > 0 && int64(len(characters)) > limit {
+		page.Characters = characters[:limit]
+		page.Next = page.Characters[len(page.Characters)-1].ID.Hex()
+	}
+	return page, nil
 }
 
 func (cs *CharacterService) GetCharacter(ctx context.Context, ownerID string, characterID bson.ObjectID) (*model.Character, error) {
